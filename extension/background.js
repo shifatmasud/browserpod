@@ -1,38 +1,72 @@
 // BrowserPod extension service worker.
-// Long-polls the local companion, executes tools via chrome.tabs/scripting/debugger (CDP).
-// Trust design: owner pause in popup, debugger banner stays visible (Chrome-enforced),
-// typed text is never logged, evaluate/cookies are companion-gated scopes.
+// Long-polls the local companion, executes tools via tabs/scripting + debugger (CDP).
+// Chrome uses chrome.debugger (trusted input, console+network capture).
+// Firefox has no debugger API: DOM events for input, tabs.captureTab for
+// screenshots, webRequest for the network log, MAIN-world content scripts for
+// console capture. Untrusted input events: isTrusted checks and browser-level
+// shortcuts (real ctrl+a, F5) do not fire there.
+const B=globalThis.browser||chrome;
+const hasCdp=typeof B.debugger?.attach==='function';
 const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
-async function cfg(){return chrome.storage.local.get({companion:'http://127.0.0.1:8765',secret:'',paused:false});}
-async function activeTab(id){ if(id) return chrome.tabs.get(id);
-  const [t]=await chrome.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
+async function cfg(){return B.storage.local.get({companion:'http://127.0.0.1:8765',secret:'',paused:false});}
+async function activeTab(id){ if(id) return B.tabs.get(id);
+  const [t]=await B.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
+const push=(m,id,v)=>{const a=m.get(id)||[];a.push(v);m.set(id,a.slice(-100));};
 async function cdp(tabId,method,params={}){
-  if(!attached.has(tabId)){ await chrome.debugger.attach({tabId},'1.3'); attached.add(tabId);
-    await chrome.debugger.sendCommand({tabId},'Page.enable');
-    await chrome.debugger.sendCommand({tabId},'Runtime.enable');
-    await chrome.debugger.sendCommand({tabId},'Network.enable');
-    await chrome.debugger.sendCommand({tabId},'Log.enable'); }
-  return chrome.debugger.sendCommand({tabId},method,params);
+  if(!attached.has(tabId)){ await B.debugger.attach({tabId},'1.3'); attached.add(tabId);
+    await B.debugger.sendCommand({tabId},'Page.enable');
+    await B.debugger.sendCommand({tabId},'Runtime.enable');
+    await B.debugger.sendCommand({tabId},'Network.enable');
+    await B.debugger.sendCommand({tabId},'Log.enable'); }
+  return B.debugger.sendCommand({tabId},method,params);
 }
-chrome.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);});
-chrome.debugger.onEvent.addListener((src,method,p)=>{
-  const push=(m,v)=>{const a=m.get(src.tabId)||[];a.push(v);m.set(src.tabId,a.slice(-100));};
-  if(method==='Runtime.consoleAPICalled')push(consoleLog,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
-  if(method==='Log.entryAdded')push(consoleLog,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
-  if(method==='Network.requestWillBeSent'){
-    let reqs=networkRequests.get(src.tabId);if(!reqs){reqs=new Map();networkRequests.set(src.tabId,reqs)}
-    if(p.redirectResponse){const prev=reqs.get(p.requestId);if(prev){prev.url=p.redirectResponse.url;prev.status=p.redirectResponse.status;prev.at=Date.now()}}
-    const entry={method:p.request.method,url:p.request.url,status:null,at:Date.now()};
-    push(networkLog,entry);reqs.set(p.requestId,entry);
-    if(reqs.size>200)reqs.delete(reqs.keys().next().value);
+if(hasCdp){
+  B.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
+  B.debugger.onEvent.addListener((src,method,p)=>{
+    if(method==='Runtime.consoleAPICalled')push(consoleLog,src.tabId,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
+    if(method==='Log.entryAdded')push(consoleLog,src.tabId,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
+    if(method==='Network.requestWillBeSent'){
+      let reqs=networkRequests.get(src.tabId);if(!reqs){reqs=new Map();networkRequests.set(src.tabId,reqs)}
+      if(p.redirectResponse){const prev=reqs.get(p.requestId);if(prev){prev.url=p.redirectResponse.url;prev.status=p.redirectResponse.status;prev.at=Date.now()}}
+      const entry={method:p.request.method,url:p.request.url,status:null,at:Date.now()};
+      push(networkLog,src.tabId,entry);reqs.set(p.requestId,entry);
+      if(reqs.size>200)reqs.delete(reqs.keys().next().value);
+    }
+    if(method==='Network.responseReceived'){
+      const reqs=networkRequests.get(src.tabId),entry=reqs?.get(p.requestId);
+      if(entry){entry.url=p.response.url;entry.status=p.response.status;entry.at=Date.now();reqs.delete(p.requestId)}
+      else push(networkLog,src.tabId,{method:'',url:p.response.url,status:p.response.status,at:Date.now()});
+    }
+    if(method==='Network.loadingFailed'){
+      const reqs=networkRequests.get(src.tabId),entry=reqs?.get(p.requestId);
+      if(entry){entry.status=-1;entry.error=String(p.errorText||'failed').slice(0,120);entry.at=Date.now();reqs.delete(p.requestId)}
+    }
+  });
+}else{
+  // Firefox: console arrives via console-hook.js (MAIN world) -> console-relay.js
+  B.runtime.onMessage.addListener((m,sender)=>{
+    if(m?.__bpConsole&&sender.tab)push(consoleLog,sender.tab.id,{type:m.type,text:m.text,at:m.at});});
+  if(B.webRequest){
+    const filter={urls:['<all_urls>']};
+    const reqsFor=tabId=>{let reqs=networkRequests.get(tabId);if(!reqs){reqs=new Map();networkRequests.set(tabId,reqs)}return reqs;};
+    B.webRequest.onBeforeRequest.addListener(d=>{ if(d.tabId<0)return;
+      const entry={method:d.method,url:d.url,status:null,at:Date.now()};
+      push(networkLog,d.tabId,entry);
+      const reqs=reqsFor(d.tabId);reqs.set(d.requestId,entry);
+      if(reqs.size>200)reqs.delete(reqs.keys().next().value);},filter);
+    B.webRequest.onBeforeRedirect.addListener(d=>{ if(d.tabId<0)return;
+      const entry=reqsFor(d.tabId).get(d.requestId); // stays tracked; the follow-up request reuses the id
+      if(entry){entry.status=d.statusCode;entry.at=Date.now()}},filter);
+    B.webRequest.onCompleted.addListener(d=>{ if(d.tabId<0)return;
+      const reqs=reqsFor(d.tabId),entry=reqs.get(d.requestId);
+      if(entry){entry.status=d.statusCode;entry.at=Date.now();reqs.delete(d.requestId)}
+      else push(networkLog,d.tabId,{method:d.method,url:d.url,status:d.statusCode,at:Date.now()});},filter);
+    B.webRequest.onErrorOccurred.addListener(d=>{ if(d.tabId<0)return;
+      const reqs=reqsFor(d.tabId),entry=reqs.get(d.requestId);
+      if(entry){entry.status=-1;entry.error=String(d.error||'failed').slice(0,120);entry.at=Date.now();reqs.delete(d.requestId)}},filter);
   }
-  if(method==='Network.responseReceived'){
-    const reqs=networkRequests.get(src.tabId),entry=reqs?.get(p.requestId);
-    if(entry){entry.url=p.response.url;entry.status=p.response.status;entry.at=Date.now();reqs.delete(p.requestId)}
-    else push(networkLog,{method:'',url:p.response.url,status:p.response.status,at:Date.now()});
-  }
-});
+}
+B.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);});
 const snapshotFn=()=>{ // runs in page; refs stable within page load
   const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
     .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).slice(0,300);
@@ -43,48 +77,87 @@ const snapshotFn=()=>{ // runs in page; refs stable within page load
         x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})};
 };
 async function execIn(tabId,func,args=[]){
-  const [r]=await chrome.scripting.executeScript({target:{tabId},func,args}); return r.result; }
+  const [r]=await B.scripting.executeScript({target:{tabId},func,args}); return r.result; }
 async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]');
   if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
 async function mouse(tabId,type,x,y,button='left',clickCount=1){
   await cdp(tabId,'Input.dispatchMouseEvent',{type,x,y,button,clickCount}); }
+// DOM fallback input path (no CDP): untrusted events, isTrusted checks fail.
+async function domClick(tabId,p){await execIn(tabId,pt=>{
+  const e=document.elementFromPoint(pt.x,pt.y)||document.body;
+  if(e.focus)e.focus(); // untrusted events do not move focus; emulate mousedown focus
+  for(const t of['pointerover','mouseover','pointerdown','mousedown','pointerup','mouseup','click']){
+    const Ev=t.startsWith('pointer')?PointerEvent:MouseEvent;
+    e.dispatchEvent(new Ev(t,{bubbles:true,cancelable:true,clientX:pt.x,clientY:pt.y,button:0}));}},[p]);}
+async function domType(tabId,text){const ok=await execIn(tabId,txt=>{
+  const e=document.activeElement;
+  if(!e||e===document.body)return'no_focus';
+  if(document.execCommand&&document.execCommand('insertText',false,txt))return'ok';
+  const proto=e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+  const set=proto&&Object.getOwnPropertyDescriptor(proto,'value')?.set;
+  if(!set||!('value'in e))return'not_editable';
+  set.call(e,(e.value||'')+txt);
+  e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:txt}));
+  e.dispatchEvent(new Event('change',{bubbles:true})); return'ok';},[text]);
+  if(ok!=='ok')throw new Error('type_failed: '+ok+' - click/focus a field first');}
+async function domKey(tabId,k){await execIn(tabId,kd=>{
+  const e=document.activeElement||document.body;
+  const init={key:kd.key,code:kd.code,bubbles:true,cancelable:true,
+    ctrlKey:!!(kd.modifiers&2),altKey:!!(kd.modifiers&1),metaKey:!!(kd.modifiers&4),shiftKey:!!(kd.modifiers&8)};
+  e.dispatchEvent(new KeyboardEvent('keydown',init));
+  if(kd.key&&kd.key.length===1)e.dispatchEvent(new KeyboardEvent('keypress',init));
+  e.dispatchEvent(new KeyboardEvent('keyup',init));
+  // Enter submits a form only from a single-line control, never textarea/contenteditable.
+  if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k]);}
 async function waitForTabLoad(tabId,url){
-  await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;chrome.tabs.onUpdated.removeListener(f);r();}};
+  await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;B.tabs.onUpdated.removeListener(f);r();}};
     const f=(id,info)=>{if(id===tabId&&info.status==='complete')fin();};
-    chrome.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
-    chrome.tabs.get(tabId).then(t=>{if(t.status==='complete'&&t.url===url)fin();}).catch(fin);});
-  return chrome.tabs.get(tabId);
+    B.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
+    B.tabs.get(tabId).then(t=>{if(t.status==='complete'&&t.url===url)fin();}).catch(fin);});
+  return B.tabs.get(tabId);
 }
 const tools={
-  async browser_tabs(){return (await chrome.tabs.query({})).map(t=>({tabId:t.id,url:t.url,title:t.title,active:t.active}));},
-  async browser_tab_new(a){const t=await chrome.tabs.create({url:a.url||'about:blank'});
+  async browser_tabs(){return (await B.tabs.query({})).map(t=>({tabId:t.id,url:t.url,title:t.title,active:t.active}));},
+  async browser_tab_new(a){const t=await B.tabs.create({url:a.url||'about:blank'});
     if(!a.url)return{tabId:t.id,url:t.url};
     const nt=await waitForTabLoad(t.id,a.url);return{tabId:nt.id,url:nt.url,title:nt.title};},
-  async browser_tab_close(a){await chrome.tabs.remove(a.tabId);return{closed:a.tabId};},
-  async browser_tab_focus(a){const t=await chrome.tabs.update(a.tabId,{active:true});
-    await chrome.windows.update(t.windowId,{focused:true});return{tabId:t.id,url:t.url};},
+  async browser_tab_close(a){await B.tabs.remove(a.tabId);return{closed:a.tabId};},
+  async browser_tab_focus(a){const t=await B.tabs.update(a.tabId,{active:true});
+    await B.windows.update(t.windowId,{focused:true});return{tabId:t.id,url:t.url};},
   async browser_navigate(a){ if(a.newTab)return tools.browser_tab_new(a);
-    const t=await activeTab(a.tabId); await chrome.tabs.update(t.id,{url:a.url});
+    const t=await activeTab(a.tabId); await B.tabs.update(t.id,{url:a.url});
     const nt=await waitForTabLoad(t.id,a.url); return{tabId:nt.id,url:nt.url,title:nt.title};},
   async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
   async browser_screenshot(a){const t=await activeTab(a.tabId);
-    const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};},
-  async browser_console(a){const t=await activeTab(a.tabId);await cdp(t.id,'Runtime.enable');
+    if(hasCdp){const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};}
+    const du=await (B.tabs.captureTab?B.tabs.captureTab(t.id,{format:'png'})
+      :B.tabs.captureVisibleTab(t.windowId,{format:'png'})); // Chromium fallback: active tab of that window
+    return{tabId:t.id,url:t.url,__image:du.split(',')[1]};},
+  async browser_console(a){const t=await activeTab(a.tabId);
+    if(hasCdp)await cdp(t.id,'Runtime.enable');
     return{tabId:t.id,messages:consoleLog.get(t.id)||[]};},
-  async browser_network(a){const t=await activeTab(a.tabId);await cdp(t.id,'Network.enable');
+  async browser_network(a){const t=await activeTab(a.tabId);
+    if(hasCdp)await cdp(t.id,'Network.enable');
     return{tabId:t.id,requests:(networkLog.get(t.id)||[]).slice(-50)};},
-  async browser_downloads(){return (await chrome.downloads.search({limit:20,orderBy:['-startTime']}))
+  async browser_downloads(){return (await B.downloads.search({limit:20,orderBy:['-startTime']}))
     .map(d=>({id:d.id,filename:d.filename,url:d.url,state:d.state}));},
-  async browser_cookies(a){const list=await chrome.cookies.getAll({url:a.url});
+  async browser_cookies(a){const list=await B.cookies.getAll({url:a.url});
     return list.map(c=>({name:c.name,value:c.value,domain:c.domain,path:c.path,httpOnly:c.httpOnly,secure:c.secure}));},
   async browser_click(a){const t=await activeTab(a.tabId);
     const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y};
-    await mouse(t.id,'mouseMoved',p.x,p.y);await mouse(t.id,'mousePressed',p.x,p.y);
-    await mouse(t.id,'mouseReleased',p.x,p.y);return{clicked:p,tabId:t.id};},
+    if(hasCdp){await mouse(t.id,'mouseMoved',p.x,p.y);await mouse(t.id,'mousePressed',p.x,p.y);
+      await mouse(t.id,'mouseReleased',p.x,p.y);}
+    else await domClick(t.id,p);
+    return{clicked:p,tabId:t.id};},
   async browser_type(a){const t=await activeTab(a.tabId);
-    if(a.ref){const p=await refCenter(t.id,a.ref);await mouse(t.id,'mousePressed',p.x,p.y);await mouse(t.id,'mouseReleased',p.x,p.y);}
-    await cdp(t.id,'Input.insertText',{text:a.text||''});
+    if(a.ref){const p=await refCenter(t.id,a.ref);
+      if(hasCdp){await mouse(t.id,'mousePressed',p.x,p.y);await mouse(t.id,'mouseReleased',p.x,p.y);}
+      else{await domClick(t.id,p);
+        // elementFromPoint may hit a child/overlay; the ref element itself is the typing target.
+        await execIn(t.id,r=>document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]')?.focus?.(),[a.ref]);}}
+    if(hasCdp)await cdp(t.id,'Input.insertText',{text:a.text||''});
+    else await domType(t.id,a.text||'');
     if(a.submit)await tools.browser_key({tabId:t.id,key:'Enter'});
     return{typedLength:(a.text||'').length,tabId:t.id};}, // never echo text
   async browser_key(a){const t=await activeTab(a.tabId);
@@ -104,21 +177,31 @@ const tools={
     const windowsVirtualKeyCode=keyCodes[key]||(/^[a-z0-9]$/i.test(key)?key.toUpperCase().charCodeAt(0):0);
     const commandKey=modifiers&(1|2|4);
     const text=commandKey?'':(key.length===1?key:(key==='Enter'?'\r':''));
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
+    if(hasCdp){
+      await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
+      await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
+    }else await domKey(t.id,{key,code,modifiers});
     return{key:a.key,tabId:t.id};},
   async browser_scroll(a){const t=await activeTab(a.tabId);
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
-    await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
+    if(hasCdp)await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
+    else await execIn(t.id,d=>window.scrollBy({top:d,behavior:'instant'}),[a.dy||600]);
     return{dy:a.dy||600,tabId:t.id};},
   async browser_wait(a){const t=await activeTab(a.tabId);const end=Date.now()+(a.ms||1000);
     while(Date.now()<end){ if(a.text){const found=await execIn(t.id,txt=>document.body.innerText.includes(txt),[a.text]);
       if(found)return{found:a.text};} await new Promise(r=>setTimeout(r,250)); }
     return{waited:a.ms||1000,found:a.text?false:undefined};},
   async browser_evaluate(a){const t=await activeTab(a.tabId);
-    const r=await cdp(t.id,'Runtime.evaluate',{expression:a.script,awaitPromise:true,returnByValue:true});
-    if(r.exceptionDetails)throw new Error('evaluate_error: '+(r.exceptionDetails.text||'exception'));
-    return{result:r.result?.value??r.result?.description??null};},
+    if(hasCdp){
+      const r=await cdp(t.id,'Runtime.evaluate',{expression:a.script,awaitPromise:true,returnByValue:true});
+      if(r.exceptionDetails)throw new Error('evaluate_error: '+(r.exceptionDetails.text||'exception'));
+      return{result:r.result?.value??r.result?.description??null};}
+    // Firefox: MAIN-world scripting eval. Blocked by pages with a CSP that
+    // disallows unsafe-eval; promise results are not awaited.
+    try{const r=await B.scripting.executeScript({target:{tabId:t.id},world:'MAIN',
+        func:s=>window.eval(s),args:[a.script||'']});
+      return{result:r[0]?.result??null};}
+    catch(e){throw new Error('evaluate_error: '+e.message);}},
 };
 let loopRunning=false;
 async function loop(){ if(loopRunning)return; loopRunning=true;
@@ -141,7 +224,7 @@ async function loop(){ if(loopRunning)return; loopRunning=true;
     }catch(e){await new Promise(r=>setTimeout(r,2000));}
   } } finally { loopRunning=false; }
 }
-chrome.runtime.onInstalled.addListener(loop); chrome.runtime.onStartup.addListener(loop); loop();
-chrome.alarms?.create('browserpod-keepalive',{periodInMinutes:1});
-chrome.alarms?.onAlarm.addListener(()=>loop());
-chrome.storage.onChanged.addListener(()=>loop()); // popup Save wakes a slept worker
+B.runtime.onInstalled.addListener(loop); B.runtime.onStartup.addListener(loop); loop();
+B.alarms?.create('browserpod-keepalive',{periodInMinutes:1});
+B.alarms?.onAlarm.addListener(()=>loop());
+B.storage.onChanged.addListener(()=>loop()); // popup Save wakes a slept worker

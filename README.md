@@ -27,6 +27,9 @@ Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
 
 1. `node companion/server.mjs` — prints pairing code + bridge secret (owner only).
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `extension/`.
+   Firefox: `npm run build` → `about:debugging#/runtime/this-firefox` → **Load
+   Temporary Add-on** → `dist/browserpod-firefox/manifest.json` (temporary until
+   signed, see below).
 3. Extension popup: paste bridge secret, Save.
 4. `tailscale funnel 8765` for public HTTPS (optional; localhost works for local agents).
 5. Pair agent: `POST /pair {"code":"<owner code>","name":"my-agent","scopes":["browser:read","browser:control"]}`
@@ -65,7 +68,23 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 - MV3 service worker can sleep; companion reports `extension_offline` honestly instead of hanging.
 - Snapshot refs are per page-load; re-snapshot after navigation.
 - Network log: method/url/status only, no bodies. Console/network capture starts on first attach.
-- One Chrome profile per companion. No CAPTCHA solving, no stealth, by design.
+- One browser profile per companion. No CAPTCHA solving, no stealth, by design.
+
+## Firefox
+
+`npm run build` emits `dist/browserpod-firefox/` from `extension/` +
+`extension/manifest.firefox.json` (gecko id, `webRequest` for the network log,
+MAIN+isolated content scripts for console capture). Temporary add-ons do not
+survive restarts; a persistent install needs a signed xpi (self-sign via AMO or
+unbranded/Developer Edition with `xpinstall.signatures.required=false`).
+
+Firefox has no `chrome.debugger`, so control runs on honest fallbacks:
+`tabs.captureTab` for screenshots, `scripting.executeScript` `world:'MAIN'` for
+`browser_evaluate` (subject to page CSP, unlike CDP), and **untrusted DOM
+events** for click/type/key/scroll — most handlers fire, but `isTrusted`
+checks and browser-level shortcuts (real Ctrl+A select-all, F5) do not.
+Console capture hooks `console.*` at `document_start`; messages logged before
+the hook are missed.
 
 ## Test
 `npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,
