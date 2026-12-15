@@ -1,0 +1,111 @@
+// BrowserPod extension service worker.
+// Long-polls the local companion, executes tools via chrome.tabs/scripting/debugger (CDP).
+// Trust design: owner pause in popup, debugger banner stays visible (Chrome-enforced),
+// typed text is never logged, evaluate/cookies are companion-gated scopes.
+const consoleLog=new Map(), networkLog=new Map(); const attached=new Set();
+async function cfg(){return chrome.storage.local.get({companion:'http://127.0.0.1:8765',secret:'',paused:false});}
+async function activeTab(id){ if(id) return chrome.tabs.get(id);
+  const [t]=await chrome.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
+async function cdp(tabId,method,params={}){
+  if(!attached.has(tabId)){ await chrome.debugger.attach({tabId},'1.3'); attached.add(tabId);
+    await chrome.debugger.sendCommand({tabId},'Page.enable');
+    await chrome.debugger.sendCommand({tabId},'Runtime.enable');
+    await chrome.debugger.sendCommand({tabId},'Network.enable');
+    await chrome.debugger.sendCommand({tabId},'Log.enable'); }
+  return chrome.debugger.sendCommand({tabId},method,params);
+}
+chrome.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
+chrome.debugger.onEvent.addListener((src,method,p)=>{
+  const push=(m,v)=>{const a=m.get(src.tabId)||[];a.push(v);m.set(src.tabId,a.slice(-100));};
+  if(method==='Runtime.consoleAPICalled')push(consoleLog,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
+  if(method==='Log.entryAdded')push(consoleLog,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
+  if(method==='Network.responseReceived')push(networkLog,{method:p.response.requestHeaders?.[':method']||'',url:p.response.url,status:p.response.status,at:Date.now()});
+  if(method==='Network.requestWillBeSent')push(networkLog,{method:p.request.method,url:p.request.url,status:null,at:Date.now()});
+});
+const snapshotFn=()=>{ // runs in page; refs stable within page load
+  const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
+    .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).slice(0,300);
+  return {url:location.href,title:document.title,text:document.body.innerText.slice(0,4000),
+    elements:els.map((e,i)=>{e.dataset.browserpodRef='e'+i;const r=e.getBoundingClientRect();
+      return {ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||'',type:e.type||'',
+        name:(e.getAttribute('aria-label')||e.innerText||e.value||e.placeholder||'').trim().slice(0,120),
+        x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})};
+};
+async function execIn(tabId,func,args=[]){
+  const [r]=await chrome.scripting.executeScript({target:{tabId},func,args}); return r.result; }
+async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector(`[data-browserpod-ref="${r}"]`);
+  if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
+  return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
+async function mouse(tabId,type,x,y,button='left',clickCount=1){
+  await cdp(tabId,'Input.dispatchMouseEvent',{type,x,y,button,clickCount}); }
+const tools={
+  async browser_tabs(){return (await chrome.tabs.query({})).map(t=>({tabId:t.id,url:t.url,title:t.title,active:t.active}));},
+  async browser_tab_new(a){const t=await chrome.tabs.create({url:a.url||'about:blank'});return{tabId:t.id,url:t.url};},
+  async browser_tab_close(a){await chrome.tabs.remove(a.tabId);return{closed:a.tabId};},
+  async browser_tab_focus(a){const t=await chrome.tabs.update(a.tabId,{active:true});
+    await chrome.windows.update(t.windowId,{focused:true});return{tabId:t.id,url:t.url};},
+  async browser_navigate(a){ if(a.newTab)return tools.browser_tab_new(a);
+    const t=await activeTab(a.tabId); await chrome.tabs.update(t.id,{url:a.url});
+    await new Promise(r=>{const f=(id,info)=>{if(id===t.id&&info.status==='complete'){chrome.tabs.onUpdated.removeListener(f);r();}};
+      chrome.tabs.onUpdated.addListener(f);setTimeout(r,15000);});
+    const nt=await chrome.tabs.get(t.id); return{tabId:nt.id,url:nt.url,title:nt.title};},
+  async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
+  async browser_screenshot(a){const t=await activeTab(a.tabId);
+    const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};},
+  async browser_console(a){const t=await activeTab(a.tabId);await cdp(t.id,'Runtime.enable');
+    return{tabId:t.id,messages:consoleLog.get(t.id)||[]};},
+  async browser_network(a){const t=await activeTab(a.tabId);await cdp(t.id,'Network.enable');
+    return{tabId:t.id,requests:(networkLog.get(t.id)||[]).slice(-50)};},
+  async browser_downloads(){return (await chrome.downloads.search({limit:20,orderBy:['-startTime']}))
+    .map(d=>({id:d.id,filename:d.filename,url:d.url,state:d.state}));},
+  async browser_cookies(a){const list=await chrome.cookies.getAll({url:a.url});
+    return list.map(c=>({name:c.name,value:c.value,domain:c.domain,path:c.path,httpOnly:c.httpOnly,secure:c.secure}));},
+  async browser_click(a){const t=await activeTab(a.tabId);
+    const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y};
+    await mouse(t.id,'mouseMoved',p.x,p.y);await mouse(t.id,'mousePressed',p.x,p.y);
+    await mouse(t.id,'mouseReleased',p.x,p.y);return{clicked:p,tabId:t.id};},
+  async browser_type(a){const t=await activeTab(a.tabId);
+    if(a.ref){const p=await refCenter(t.id,a.ref);await mouse(t.id,'mousePressed',p.x,p.y);await mouse(t.id,'mouseReleased',p.x,p.y);}
+    await cdp(t.id,'Input.insertText',{text:a.text||''});
+    if(a.submit)await tools.browser_key({tabId:t.id,key:'Enter'});
+    return{typedLength:(a.text||'').length,tabId:t.id};}, // never echo text
+  async browser_key(a){const t=await activeTab(a.tabId);
+    const mods={ctrl:2,control:2,alt:1,shift:8,meta:4,cmd:4};
+    const parts=String(a.key).split('+');const key=parts.pop();
+    const modifiers=parts.reduce((m,p)=>m|(mods[p.toLowerCase()]||0),0);
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyDown',key,modifiers});
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,modifiers});
+    return{key:a.key,tabId:t.id};},
+  async browser_scroll(a){const t=await activeTab(a.tabId);
+    if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
+    await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
+    return{dy:a.dy||600,tabId:t.id};},
+  async browser_wait(a){const t=await activeTab(a.tabId);const end=Date.now()+(a.ms||1000);
+    while(Date.now()<end){ if(a.text){const found=await execIn(t.id,txt=>document.body.innerText.includes(txt),[a.text]);
+      if(found)return{found:a.text};} await new Promise(r=>setTimeout(r,250)); }
+    return{waited:a.ms||1000,found:a.text?false:undefined};},
+  async browser_evaluate(a){const t=await activeTab(a.tabId);
+    const r=await cdp(t.id,'Runtime.evaluate',{expression:a.script,awaitPromise:true,returnByValue:true});
+    if(r.exceptionDetails)throw new Error('evaluate_error: '+(r.exceptionDetails.text||'exception'));
+    return{result:r.result?.value??r.result?.description??null};},
+};
+async function loop(){
+  const c=await cfg(); if(!c.secret){setTimeout(loop,3000);return;}
+  try{
+    const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret}});
+    const cmd=await res.json();
+    if(cmd&&cmd.id){
+      let out; const fresh=await cfg();
+      try{ if(fresh.paused)throw new Error('paused_by_owner');
+        if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
+        out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
+      }catch(e){out={id:cmd.id,error:String(e.message||e)};}
+      await fetch(c.companion+'/bridge/result',{method:'POST',
+        headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},body:JSON.stringify(out)});
+    }
+  }catch(e){await new Promise(r=>setTimeout(r,2000));}
+  loop();
+}
+chrome.runtime.onInstalled.addListener(loop); chrome.runtime.onStartup.addListener(loop); loop();
+chrome.alarms?.create('browserpod-keepalive',{periodInMinutes:1});
+chrome.alarms?.onAlarm.addListener(()=>{});
