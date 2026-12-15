@@ -1,3 +1,3 @@
 {"name":"browserpod","version":"0.1.0","type":"module","license":"MIT",
  "description":"Chrome extension + companion MCP server: paired AI agents control your real browser over HTTPS JSON-RPC",
- "scripts":{"start":"node companion/server.mjs","test":"node --test test/server.test.mjs","test:e2e":"node test/e2e-chrome.mjs --evidence docs/proof"},"engines":{"node":">=18"}}
+ "scripts":{"start":"node companion/server.mjs","test":"node --test test/server.test.mjs test/server-robustness.test.mjs","test:e2e":"node test/e2e-chrome.mjs --evidence docs/proof"},"engines":{"node":">=18"}}
