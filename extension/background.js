@@ -2,7 +2,7 @@
 // Long-polls the local companion, executes tools via chrome.tabs/scripting/debugger (CDP).
 // Trust design: owner pause in popup, debugger banner stays visible (Chrome-enforced),
 // typed text is never logged, evaluate/cookies are companion-gated scopes.
-const consoleLog=new Map(), networkLog=new Map(); const attached=new Set();
+const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
 async function cfg(){return chrome.storage.local.get({companion:'http://127.0.0.1:8765',secret:'',paused:false});}
 async function activeTab(id){ if(id) return chrome.tabs.get(id);
   const [t]=await chrome.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
@@ -15,13 +15,23 @@ async function cdp(tabId,method,params={}){
   return chrome.debugger.sendCommand({tabId},method,params);
 }
 chrome.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
-chrome.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);attached.delete(id);});
+chrome.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);});
 chrome.debugger.onEvent.addListener((src,method,p)=>{
   const push=(m,v)=>{const a=m.get(src.tabId)||[];a.push(v);m.set(src.tabId,a.slice(-100));};
   if(method==='Runtime.consoleAPICalled')push(consoleLog,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
   if(method==='Log.entryAdded')push(consoleLog,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
-  if(method==='Network.responseReceived')push(networkLog,{method:p.response.requestHeaders?.[':method']||'',url:p.response.url,status:p.response.status,at:Date.now()});
-  if(method==='Network.requestWillBeSent')push(networkLog,{method:p.request.method,url:p.request.url,status:null,at:Date.now()});
+  if(method==='Network.requestWillBeSent'){
+    let reqs=networkRequests.get(src.tabId);if(!reqs){reqs=new Map();networkRequests.set(src.tabId,reqs)}
+    if(p.redirectResponse){const prev=reqs.get(p.requestId);if(prev){prev.url=p.redirectResponse.url;prev.status=p.redirectResponse.status;prev.at=Date.now()}}
+    const entry={method:p.request.method,url:p.request.url,status:null,at:Date.now()};
+    push(networkLog,entry);reqs.set(p.requestId,entry);
+    if(reqs.size>200)reqs.delete(reqs.keys().next().value);
+  }
+  if(method==='Network.responseReceived'){
+    const reqs=networkRequests.get(src.tabId),entry=reqs?.get(p.requestId);
+    if(entry){entry.url=p.response.url;entry.status=p.response.status;entry.at=Date.now();reqs.delete(p.requestId)}
+    else push(networkLog,{method:'',url:p.response.url,status:p.response.status,at:Date.now()});
+  }
 });
 const snapshotFn=()=>{ // runs in page; refs stable within page load
   const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
