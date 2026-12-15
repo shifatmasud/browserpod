@@ -68,10 +68,28 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 `npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,
 evaluate gate, typed-text-never-logged, pause/revoke, tool catalog.
 
+Real-Chrome e2e (loads the unpacked extension into full Chrome/Chromium,
+headless=new; chrome-headless-shell cannot load extensions):
+`CHROME_BIN=/path/to/chrome npm run test:e2e` — 27 checks, evidence in
+[docs/proof/](docs/proof/). Chrome 137+ ignores `--load-extension`, so the
+harness uses CDP `Extensions.loadUnpacked` with `--enable-unsafe-extension-debugging`.
+
 MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUDY.md) · Security: [SECURITY.md](SECURITY.md)
 
 ## Proof log
 
+- 2026-12-15 **Real-Chrome e2e, 27/27 checks passed** in Google Chrome for
+  Testing 159.0.8154.59, headless=new, unpacked extension loaded via CDP
+  `Extensions.loadUnpacked`, companion + pairing over MCP JSON-RPC:
+  status/tabs/navigate/snapshot (refs)/screenshot (real PNG 1100×600)/
+  type/key Enter/wait/click (handler+fetch ran)/scroll/console/network
+  (`/api/ping` 200), evaluate refused `scope_required`, typed text absent
+  from activity log + state file, popup Pause refused tools, Resume restored,
+  revoke → 401. Evidence: [docs/proof/e2e-chrome.json](docs/proof/e2e-chrome.json)
+  · [docs/proof/e2e-screenshot.png](docs/proof/e2e-screenshot.png) ·
+  harness [test/e2e-chrome.mjs](test/e2e-chrome.mjs). Honest scope: local test
+  page + fresh profile, not the owner's logged-in profile; that remains a
+  load-unpacked on his machine, now de-risked.
 - 2026-12-15 Upsy Chrome test attempt: Upsy browser is Chrome, but its tool
   surface refuses `chrome://extensions` ("Only web pages (http:// or https://)
   can be opened"), so an unpacked extension cannot be loaded there and the
@@ -80,5 +98,5 @@ MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUD
   a simulated extension (pair → initialize → tools/list → status/tabs/navigate
   https://example.com/snapshot/screenshot/click/type/console/network/wait,
   evaluate scope refused, typed text absent from activity log, pause refused
-  tools, revoke → 401) plus `npm test` 7/7. Real-Chrome load-unpacked run on
-  the owner's machine remains the final proof step; do not claim it until done.
+  tools, revoke → 401) plus `npm test` 7/7. Superseded by the real-Chrome
+  e2e above.

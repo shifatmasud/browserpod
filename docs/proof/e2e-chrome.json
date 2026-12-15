@@ -1,0 +1,146 @@
+{
+  "at": "2026-12-15T04:22:29.461Z",
+  "chromeBin": "chrome",
+  "chromeVersion": "Google Chrome for Testing 159.0.8154.59",
+  "headful": false,
+  "extensionId": "mnkbphjpaeakhjgppgmiemepdejjmbhl",
+  "passed": 27,
+  "total": 27,
+  "results": [
+    {
+      "name": "extension service worker loads in real Chrome",
+      "ok": true,
+      "detail": "chrome-extension://mnkbphjpaeakhjgppgmiemepdejjmbhl/background.js"
+    },
+    {
+      "name": "popup-equivalent storage save (companion+secret)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "extension long-polls companion (extensionOnline)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "pair agent read+control",
+      "ok": true,
+      "detail": "[\"browser:read\",\"browser:control\"]"
+    },
+    {
+      "name": "MCP initialize",
+      "ok": true,
+      "detail": "{\"name\":\"browserpod\",\"version\":\"0.1.0\"}"
+    },
+    {
+      "name": "tools/list scoped (evaluate+cookies hidden)",
+      "ok": true,
+      "detail": "browser_status,browser_tabs,browser_snapshot,browser_screenshot,browser_console,browser_network,browser_downloads,browser_navigate,browser_tab_new,browser_tab_close,browser_tab_focus,browser_click,browser_type,browser_key,browser_scroll,browser_wait"
+    },
+    {
+      "name": "browser_status extensionOnline",
+      "ok": true,
+      "detail": "[{\"name\":\"e2e-agent\",\"scopes\":[\"browser:read\",\"browser:control\"]}]"
+    },
+    {
+      "name": "browser_tabs",
+      "ok": true,
+      "detail": "[{\"tabId\":1305733056,\"url\":\"about:blank\",\"title\":\"about:blank\",\"active\":true}]"
+    },
+    {
+      "name": "browser_navigate",
+      "ok": true,
+      "detail": "{\"tabId\":1305733056,\"url\":\"http://127.0.0.1:42289/\",\"title\":\"BrowserPod E2E\"}"
+    },
+    {
+      "name": "browser_snapshot refs",
+      "ok": true,
+      "detail": "e0:input:name input | e1:button:Go button"
+    },
+    {
+      "name": "browser_screenshot PNG",
+      "ok": true,
+      "detail": "11039 bytes 1100x600"
+    },
+    {
+      "name": "browser_type (length only echoed)",
+      "ok": true,
+      "detail": "{\"typedLength\":21,\"tabId\":1305733056}"
+    },
+    {
+      "name": "browser_key Enter",
+      "ok": true,
+      "detail": "{\"key\":\"Enter\",\"tabId\":1305733056}"
+    },
+    {
+      "name": "browser_wait text entered",
+      "ok": true,
+      "detail": "{\"found\":\"entered\"}"
+    },
+    {
+      "name": "browser_click ref",
+      "ok": true,
+      "detail": "{\"clicked\":{\"x\":234.2734375,\"y\":90.375},\"tabId\":1305733056}"
+    },
+    {
+      "name": "click handler + fetch ran",
+      "ok": true,
+      "detail": "{\"found\":\"clicked:true\"}"
+    },
+    {
+      "name": "browser_scroll",
+      "ok": true,
+      "detail": "{\"dy\":1200,\"tabId\":1305733056}"
+    },
+    {
+      "name": "browser_console captures page logs",
+      "ok": true,
+      "detail": "[{\"type\":\"log\",\"text\":\"e2e-page-loaded\",\"at\":1797308546044},{\"type\":\"log\",\"text\":\"go-clicked\",\"at\":1797308546187}]"
+    },
+    {
+      "name": "browser_network captures /api/ping 200",
+      "ok": true,
+      "detail": "[{\"method\":\"GET\",\"url\":\"http://127.0.0.1:42289/api/ping\",\"status\":null,\"at\":1797308546188},{\"method\":\"\",\"url\":\"http://127.0.0.1:42289/api/ping\",\"status\":200,\"at\":1797308546219}]"
+    },
+    {
+      "name": "browser_evaluate gated scope_required",
+      "ok": true,
+      "detail": "{\"code\":-32001,\"message\":\"scope_required: browser:evaluate\"}"
+    },
+    {
+      "name": "typed text absent from activity log + state",
+      "ok": true,
+      "detail": "activity: [{\"at\":\"2026-12-15T04:22:26.494Z\",\"tool\":\"browser_network\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\":\"2026-12-15T04:22:26.487Z\",\"tool\":\"browser_console\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\""
+    },
+    {
+      "name": "popup Pause kill switch",
+      "ok": true,
+      "detail": "Paused: agent refused."
+    },
+    {
+      "name": "paused: MCP tools refused",
+      "ok": true,
+      "detail": "{\"code\":-32002,\"message\":\"paused: owner kill switch is on\"}"
+    },
+    {
+      "name": "popup Resume",
+      "ok": true,
+      "detail": "Resumed."
+    },
+    {
+      "name": "resumed: tools work again",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "revoke all clients",
+      "ok": true,
+      "detail": "status 200"
+    },
+    {
+      "name": "revoked token gets 401",
+      "ok": true,
+      "detail": "status 401"
+    }
+  ]
+}

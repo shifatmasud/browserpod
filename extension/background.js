@@ -28,7 +28,7 @@ const snapshotFn=()=>{ // runs in page; refs stable within page load
   return {url:location.href,title:document.title,text:document.body.innerText.slice(0,4000),
     elements:els.map((e,i)=>{e.dataset.browserpodRef='e'+i;const r=e.getBoundingClientRect();
       return {ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||'',type:e.type||'',
-        name:(e.getAttribute('aria-label')||e.innerText||e.value||e.placeholder||'').trim().slice(0,120),
+        name:(e.getAttribute('aria-label')||e.innerText||(e.type==='password'?'':e.value)||e.placeholder||'').trim().slice(0,120),
         x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})};
 };
 async function execIn(tabId,func,args=[]){

@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// BrowserPod real-Chrome e2e proof.
+// Loads the unpacked MV3 extension into a real Chromium/Chrome (headless=new,
+// or headful under xvfb with BP_HEADFUL=1), runs the companion, pairs an agent
+// over MCP JSON-RPC, and exercises the tools end to end. Zero dependencies:
+// CDP over the built-in WebSocket, companion imported in-process.
+//
+// Usage: CHROME_BIN=/path/to/chrome node test/e2e-chrome.mjs [--evidence docs/proof]
+// Note: chrome-headless-shell cannot load extensions; use full Chrome/Chromium.
+import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os';
+import path from 'node:path'; import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../companion/server.mjs';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const extDir = path.join(root, 'extension');
+const chromeBin = process.env.CHROME_BIN;
+if (!chromeBin) { console.error('Set CHROME_BIN to a full Chrome/Chromium binary'); process.exit(2); }
+const evidenceDir = process.argv.includes('--evidence')
+  ? path.resolve(process.argv[process.argv.indexOf('--evidence') + 1]) : null;
+const results = []; const check = (name, ok, detail = '') => {
+  results.push({ name, ok: !!ok, detail: String(detail).slice(0, 300) });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + String(detail).slice(0, 160) : ''}`);
+  if (!ok) process.exitCode = 1;
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// --- local test page -------------------------------------------------------
+const pageSrv = http.createServer((req, res) => {
+  if (req.url === '/api/ping') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"pong":true}'); }
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end(`<!doctype html><title>BrowserPod E2E</title><h1 id=h>Hello BrowserPod</h1>
+    <input id=name placeholder="your name" aria-label="name input">
+    <button id=go>Go button</button><p id=out>idle</p>
+    <div style="height:2000px"></div><p id=bottom>bottom-marker</p>
+    <script>console.log('e2e-page-loaded');
+    document.getElementById('go').onclick=async()=>{console.log('go-clicked');
+      const r=await fetch('/api/ping');const j=await r.json();
+      document.getElementById('out').textContent='clicked:'+j.pong;};
+    document.getElementById('name').addEventListener('keydown',e=>{
+      if(e.key==='Enter')document.getElementById('out').textContent='entered';});
+    </script>`);
+});
+await new Promise(r => pageSrv.listen(0, '127.0.0.1', r));
+const pageUrl = `http://127.0.0.1:${pageSrv.address().port}/`;
+
+// --- companion -------------------------------------------------------------
+const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-state-'));
+const bridgeSecret = 'e2e-bridge-secret-' + Math.random().toString(36).slice(2);
+const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000 });
+const addr = await app.listen(0, '127.0.0.1');
+const base = `http://127.0.0.1:${addr.port}`;
+console.log('companion', base, 'page', pageUrl);
+
+// --- launch Chrome with unpacked extension ---------------------------------
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-profile-'));
+const debugPort = 19000 + Math.floor(Math.random() * 2000);
+const args = [
+  ...(process.env.BP_HEADFUL ? [] : ['--headless=new']),
+  '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run',
+  '--disable-features=Translate', `--user-data-dir=${profile}`,
+  `--remote-debugging-port=${debugPort}`, '--remote-debugging-address=127.0.0.1',
+  // Chrome 137+ ignores --load-extension; CDP Extensions.loadUnpacked is the way.
+  '--enable-unsafe-extension-debugging', `--load-extension=${extDir}`,
+  '--window-size=1100,800', 'about:blank',
+];
+const chrome = spawn(chromeBin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+let chromeLog = ''; chrome.stderr.on('data', d => { chromeLog += d; });
+const cleanup = () => { try { chrome.kill('SIGKILL'); } catch {} pageSrv.close(); app.srv.close(); };
+process.on('exit', cleanup);
+
+async function targets() {
+  const r = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+  return r.json();
+}
+// Load unpacked via CDP (returns our extension id; built-in component
+// extensions also expose background.js service workers — match by id).
+let extIdLoaded = null;
+for (let i = 0; i < 60 && !extIdLoaded; i++) {
+  try {
+    const ver = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
+    extIdLoaded = await new Promise((resolve, reject) => {
+      const ws = new WebSocket(ver.webSocketDebuggerUrl);
+      const t = setTimeout(() => reject(new Error('loadUnpacked timeout')), 10000);
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Extensions.loadUnpacked', params: { path: extDir } }));
+      ws.onmessage = ev => { const m = JSON.parse(ev.data); clearTimeout(t); ws.close();
+        m.result?.id ? resolve(m.result.id) : reject(new Error(JSON.stringify(m).slice(0, 300))); };
+      ws.onerror = () => { clearTimeout(t); reject(new Error('browser ws error')); };
+    });
+  } catch { await sleep(500); }
+}
+let sw = null;
+for (let i = 0; i < 60 && !sw; i++) {
+  try { sw = (await targets()).find(t => t.type === 'service_worker' && t.url === `chrome-extension://${extIdLoaded}/background.js`); } catch {}
+  if (!sw) await sleep(500);
+}
+if (!sw) {
+  check('extension service worker loads in real Chrome', false,
+    'no service_worker target; chrome log tail: ' + chromeLog.slice(-400));
+  console.log(JSON.stringify(results, null, 2)); process.exit(1);
+}
+const extId = new URL(sw.url).host;
+check('extension service worker loads in real Chrome', true, sw.url);
+
+// CDP eval in the service worker: set companion + secret like the popup Save does.
+function cdpEval(wsUrl, expression, extensionContext = false) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(wsUrl); let id = 0; const contexts = [];
+    const timer = setTimeout(() => reject(new Error('cdp timeout')), 15000);
+    const sendEval = contextId => ws.send(JSON.stringify({ id: ++id, method: 'Runtime.evaluate',
+      params: { expression, awaitPromise: true, returnByValue: true, ...(contextId ? { contextId } : {}) } }));
+    ws.onopen = () => {
+      if (!extensionContext) return sendEval();
+      ws.send(JSON.stringify({ id: ++id, method: 'Runtime.enable' }));
+      setTimeout(() => { // contexts arrive as events after Runtime.enable
+        const ctx = contexts.find(c => String(c.origin).startsWith('chrome-extension://')) || contexts[0];
+        sendEval(ctx?.id);
+      }, 700);
+    };
+    ws.onmessage = ev => { const m = JSON.parse(ev.data);
+      if (m.method === 'Runtime.executionContextCreated') contexts.push(m.params.context);
+      if (m.id === id && m.result && ('result' in m.result || m.result.exceptionDetails)) {
+        clearTimeout(timer); ws.close();
+        if (m.result?.exceptionDetails) reject(new Error(JSON.stringify(m.result.exceptionDetails).slice(0, 300)));
+        else resolve(m.result?.result?.value); } };
+    ws.onerror = e => { clearTimeout(timer); reject(new Error('cdp ws error')); };
+  });
+}
+await cdpEval(sw.webSocketDebuggerUrl,
+  `chrome.storage.local.set({companion:${JSON.stringify(base)},secret:${JSON.stringify(bridgeSecret)},paused:false}).then(()=>'saved')`, true);
+check('popup-equivalent storage save (companion+secret)', true);
+
+// wait for extension to poll companion
+let online = false;
+for (let i = 0; i < 40 && !online; i++) {
+  const h = await (await fetch(base + '/health')).json(); online = h.extensionOnline;
+  if (!online) await sleep(500);
+}
+check('extension long-polls companion (extensionOnline)', online);
+
+// --- pair agent (read+control, NOT evaluate/cookies) ------------------------
+const pair = await (await fetch(base + '/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: app.pairingCode(), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
+check('pair agent read+control', !!pair.token, JSON.stringify(pair.scopes));
+let rpcId = 0;
+async function rpc(method, params) {
+  const r = await fetch(base + '/mcp', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pair.token },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+async function tool(name, args = {}) {
+  const { body } = await rpc('tools/call', { name, arguments: args });
+  const c = body?.result?.content || [];
+  const text = c.find(x => x.type === 'text')?.text;
+  let parsed; try { parsed = JSON.parse(text); } catch { parsed = text; }
+  return { isError: !!body?.result?.isError, error: body?.error, out: parsed, image: c.find(x => x.type === 'image')?.data };
+}
+
+const init = await rpc('initialize', { protocolVersion: '2025-06-18' });
+check('MCP initialize', init.body?.result?.serverInfo?.name === 'browserpod', JSON.stringify(init.body?.result?.serverInfo));
+const list = await rpc('tools/list');
+const names = (list.body?.result?.tools || []).map(t => t.name);
+check('tools/list scoped (evaluate+cookies hidden)', names.length === 16 && !names.includes('browser_evaluate') && !names.includes('browser_cookies'), names.join(','));
+
+let r = await tool('browser_status');
+check('browser_status extensionOnline', r.out?.extensionOnline === true, JSON.stringify(r.out?.clients));
+r = await tool('browser_tabs');
+check('browser_tabs', Array.isArray(r.out) && r.out.length >= 1, JSON.stringify(r.out).slice(0, 160));
+r = await tool('browser_navigate', { url: pageUrl });
+check('browser_navigate', r.out?.title === 'BrowserPod E2E', JSON.stringify(r.out));
+const tabId = r.out?.tabId;
+r = await tool('browser_snapshot', { tabId });
+const els = r.out?.elements || [];
+const input = els.find(e => e.name.includes('name input'));
+const button = els.find(e => e.name.includes('Go button'));
+check('browser_snapshot refs', !!input && !!button && r.out.text.includes('Hello BrowserPod'),
+  els.map(e => `${e.ref}:${e.tag}:${e.name}`).join(' | '));
+r = await tool('browser_screenshot', { tabId });
+const png = r.image ? Buffer.from(r.image, 'base64') : null;
+const pngOk = png && png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+check('browser_screenshot PNG', pngOk, png ? `${png.length} bytes ${png.readUInt32BE(16)}x${png.readUInt32BE(20)}` : 'no image');
+if (evidenceDir && pngOk) { fs.mkdirSync(evidenceDir, { recursive: true });
+  fs.writeFileSync(path.join(evidenceDir, 'e2e-screenshot.png'), png); }
+
+const secretText = 'typed-secret-' + Math.random().toString(36).slice(2, 10);
+r = await tool('browser_type', { tabId, ref: input.ref, text: secretText });
+check('browser_type (length only echoed)', r.out?.typedLength === secretText.length && !JSON.stringify(r.out).includes(secretText), JSON.stringify(r.out));
+r = await tool('browser_key', { tabId, key: 'Enter' });
+check('browser_key Enter', !r.isError, JSON.stringify(r.out));
+r = await tool('browser_wait', { tabId, text: 'entered', ms: 5000 });
+check('browser_wait text entered', r.out?.found === 'entered', JSON.stringify(r.out));
+r = await tool('browser_click', { tabId, ref: button.ref });
+check('browser_click ref', !r.isError, JSON.stringify(r.out));
+r = await tool('browser_wait', { tabId, text: 'clicked:true', ms: 5000 });
+check('click handler + fetch ran', r.out?.found === 'clicked:true', JSON.stringify(r.out));
+r = await tool('browser_scroll', { tabId, dy: 1200 });
+check('browser_scroll', !r.isError, JSON.stringify(r.out));
+r = await tool('browser_console', { tabId });
+check('browser_console captures page logs', JSON.stringify(r.out).includes('go-clicked'), JSON.stringify(r.out?.messages).slice(0, 200));
+r = await tool('browser_network', { tabId });
+check('browser_network captures /api/ping 200', (r.out?.requests || []).some(x => x.url.includes('/api/ping') && x.status === 200),
+  JSON.stringify(r.out?.requests).slice(0, 200));
+r = await tool('browser_evaluate', { tabId, script: '1+1' });
+check('browser_evaluate gated scope_required', !!r.error && String(r.error.message).includes('scope_required'), JSON.stringify(r.error));
+
+// typed text must not be in activity log / state file / status
+const stateRaw = fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8');
+r = await tool('browser_status');
+check('typed text absent from activity log + state', !stateRaw.includes(secretText) && !JSON.stringify(r.out).includes(secretText),
+  'activity: ' + JSON.stringify(r.out?.recentActivity).slice(0, 200));
+
+// pause kill switch via popup page (real popup.html click), then resume
+async function openPopupAndClick(buttonId) {
+  const t = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extId}/popup.html`, { method: 'PUT' })).json();
+  await sleep(800);
+  const v = await cdpEval(t.webSocketDebuggerUrl,
+    `document.getElementById('${buttonId}').click(); new Promise(r=>setTimeout(()=>r(document.getElementById('msg').textContent),600))`);
+  await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
+  return v;
+}
+let msg = await openPopupAndClick('pause');
+check('popup Pause kill switch', String(msg).includes('Paused'), msg);
+r = await tool('browser_tabs');
+check('paused: MCP tools refused', !!r.error && String(r.error.message).includes('paused'), JSON.stringify(r.error));
+msg = await openPopupAndClick('pause');
+check('popup Resume', String(msg).includes('Resumed'), msg);
+r = await tool('browser_tabs');
+check('resumed: tools work again', Array.isArray(r.out), '');
+
+// revoke -> 401
+const rev = await fetch(base + '/admin/revoke', { method: 'POST',
+  headers: { 'Content-Type': 'application/json', 'x-browserpod-bridge': bridgeSecret },
+  body: JSON.stringify({ all: true }) });
+check('revoke all clients', rev.status === 200, 'status ' + rev.status);
+const after = await rpc('tools/list');
+check('revoked token gets 401', after.status === 401, 'status ' + after.status);
+
+const summary = { at: new Date().toISOString(), chromeBin: path.basename(chromeBin),
+  chromeVersion: process.env.CHROME_VERSION || null, headful: !!process.env.BP_HEADFUL,
+  extensionId: extId, passed: results.filter(x => x.ok).length, total: results.length, results };
+console.log(`\n${summary.passed}/${summary.total} checks passed`);
+if (evidenceDir) { fs.mkdirSync(evidenceDir, { recursive: true });
+  fs.writeFileSync(path.join(evidenceDir, 'e2e-chrome.json'), JSON.stringify(summary, null, 2)); }
+cleanup();
+process.exit(process.exitCode || 0);
