@@ -46,8 +46,10 @@ const tools={
     await chrome.windows.update(t.windowId,{focused:true});return{tabId:t.id,url:t.url};},
   async browser_navigate(a){ if(a.newTab)return tools.browser_tab_new(a);
     const t=await activeTab(a.tabId); await chrome.tabs.update(t.id,{url:a.url});
-    await new Promise(r=>{const f=(id,info)=>{if(id===t.id&&info.status==='complete'){chrome.tabs.onUpdated.removeListener(f);r();}};
-      chrome.tabs.onUpdated.addListener(f);setTimeout(r,15000);});
+    await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;chrome.tabs.onUpdated.removeListener(f);r();}};
+      const f=(id,info)=>{if(id===t.id&&info.status==='complete')fin();};
+      chrome.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
+      chrome.tabs.get(t.id).then(nt=>{if(nt.status==='complete'&&nt.url===a.url)fin();}).catch(fin);});
     const nt=await chrome.tabs.get(t.id); return{tabId:nt.id,url:nt.url,title:nt.title};},
   async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
   async browser_screenshot(a){const t=await activeTab(a.tabId);
@@ -73,8 +75,11 @@ const tools={
     const mods={ctrl:2,control:2,alt:1,shift:8,meta:4,cmd:4};
     const parts=String(a.key).split('+');const key=parts.pop();
     const modifiers=parts.reduce((m,p)=>m|(mods[p.toLowerCase()]||0),0);
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyDown',key,modifiers});
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,modifiers});
+    const codes={Enter:'Enter',Escape:'Escape',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',' ':'Space'};
+    const code=codes[key]||(key.length===1?('Key'+key.toUpperCase()):key);
+    const text=key.length===1?key:(key==='Enter'?'\r':'');
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyDown',key,code,modifiers,text});
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers});
     return{key:a.key,tabId:t.id};},
   async browser_scroll(a){const t=await activeTab(a.tabId);
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
@@ -89,23 +94,26 @@ const tools={
     if(r.exceptionDetails)throw new Error('evaluate_error: '+(r.exceptionDetails.text||'exception'));
     return{result:r.result?.value??r.result?.description??null};},
 };
-async function loop(){
-  const c=await cfg(); if(!c.secret){setTimeout(loop,3000);return;}
-  try{
-    const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret}});
-    const cmd=await res.json();
-    if(cmd&&cmd.id){
-      let out; const fresh=await cfg();
-      try{ if(fresh.paused)throw new Error('paused_by_owner');
-        if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
-        out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
-      }catch(e){out={id:cmd.id,error:String(e.message||e)};}
-      await fetch(c.companion+'/bridge/result',{method:'POST',
-        headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},body:JSON.stringify(out)});
-    }
-  }catch(e){await new Promise(r=>setTimeout(r,2000));}
-  loop();
+let loopRunning=false;
+async function loop(){ if(loopRunning)return; loopRunning=true;
+  try{ while(true){
+    const c=await cfg(); if(!c.secret){await new Promise(r=>setTimeout(r,3000));continue;}
+    try{
+      const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret}});
+      const cmd=await res.json();
+      if(cmd&&cmd.id){
+        let out; const fresh=await cfg();
+        try{ if(fresh.paused)throw new Error('paused_by_owner');
+          if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
+          out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
+        }catch(e){out={id:cmd.id,error:String(e.message||e)};}
+        await fetch(c.companion+'/bridge/result',{method:'POST',
+          headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},body:JSON.stringify(out)});
+      }
+    }catch(e){await new Promise(r=>setTimeout(r,2000));}
+  } } finally { loopRunning=false; }
 }
 chrome.runtime.onInstalled.addListener(loop); chrome.runtime.onStartup.addListener(loop); loop();
 chrome.alarms?.create('browserpod-keepalive',{periodInMinutes:1});
-chrome.alarms?.onAlarm.addListener(()=>{});
+chrome.alarms?.onAlarm.addListener(()=>loop());
+chrome.storage.onChanged.addListener(()=>loop()); // popup Save wakes a slept worker

@@ -69,3 +69,16 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 evaluate gate, typed-text-never-logged, pause/revoke, tool catalog.
 
 MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUDY.md) · Security: [SECURITY.md](SECURITY.md)
+
+## Proof log
+
+- 2026-12-15 Upsy Chrome test attempt: Upsy browser is Chrome, but its tool
+  surface refuses `chrome://extensions` ("Only web pages (http:// or https://)
+  can be opened"), so an unpacked extension cannot be loaded there and the
+  companion (127.0.0.1 on the agent VM) is not reachable from that Chrome.
+  Closest equivalent verified instead: full companion↔bridge JSON-RPC e2e with
+  a simulated extension (pair → initialize → tools/list → status/tabs/navigate
+  https://example.com/snapshot/screenshot/click/type/console/network/wait,
+  evaluate scope refused, typed text absent from activity log, pause refused
+  tools, revoke → 401) plus `npm test` 7/7. Real-Chrome load-unpacked run on
+  the owner's machine remains the final proof step; do not claim it until done.
