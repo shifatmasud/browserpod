@@ -49,19 +49,24 @@ async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=docu
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
 async function mouse(tabId,type,x,y,button='left',clickCount=1){
   await cdp(tabId,'Input.dispatchMouseEvent',{type,x,y,button,clickCount}); }
+async function waitForTabLoad(tabId,url){
+  await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;chrome.tabs.onUpdated.removeListener(f);r();}};
+    const f=(id,info)=>{if(id===tabId&&info.status==='complete')fin();};
+    chrome.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
+    chrome.tabs.get(tabId).then(t=>{if(t.status==='complete'&&t.url===url)fin();}).catch(fin);});
+  return chrome.tabs.get(tabId);
+}
 const tools={
   async browser_tabs(){return (await chrome.tabs.query({})).map(t=>({tabId:t.id,url:t.url,title:t.title,active:t.active}));},
-  async browser_tab_new(a){const t=await chrome.tabs.create({url:a.url||'about:blank'});return{tabId:t.id,url:t.url};},
+  async browser_tab_new(a){const t=await chrome.tabs.create({url:a.url||'about:blank'});
+    if(!a.url)return{tabId:t.id,url:t.url};
+    const nt=await waitForTabLoad(t.id,a.url);return{tabId:nt.id,url:nt.url,title:nt.title};},
   async browser_tab_close(a){await chrome.tabs.remove(a.tabId);return{closed:a.tabId};},
   async browser_tab_focus(a){const t=await chrome.tabs.update(a.tabId,{active:true});
     await chrome.windows.update(t.windowId,{focused:true});return{tabId:t.id,url:t.url};},
   async browser_navigate(a){ if(a.newTab)return tools.browser_tab_new(a);
     const t=await activeTab(a.tabId); await chrome.tabs.update(t.id,{url:a.url});
-    await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;chrome.tabs.onUpdated.removeListener(f);r();}};
-      const f=(id,info)=>{if(id===t.id&&info.status==='complete')fin();};
-      chrome.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
-      chrome.tabs.get(t.id).then(nt=>{if(nt.status==='complete'&&nt.url===a.url)fin();}).catch(fin);});
-    const nt=await chrome.tabs.get(t.id); return{tabId:nt.id,url:nt.url,title:nt.title};},
+    const nt=await waitForTabLoad(t.id,a.url); return{tabId:nt.id,url:nt.url,title:nt.title};},
   async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
   async browser_screenshot(a){const t=await activeTab(a.tabId);
     const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};},
