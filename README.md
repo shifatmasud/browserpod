@@ -34,6 +34,9 @@ Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
    type it only into the pairing request you control.
 6. Agent connects MCP streamable HTTP to `https://…/mcp` with `Authorization: Bearer <token>`.
 
+Persistent install (systemd user service, remote browser, troubleshooting):
+[docs/QUICKSTART.md](docs/QUICKSTART.md) · unit template: [companion/browserpod.service](companion/browserpod.service)
+
 ## Tools (18)
 
 Read (`browser:read`): `browser_status` `browser_tabs` `browser_snapshot` (interactive
