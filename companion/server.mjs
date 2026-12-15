@@ -45,6 +45,7 @@ export function createServer(opts={}){
   let pairingCode=String(crypto.randomInt(100000,1000000)); let pairFails=0;
   const bridgeSecret=opts.bridgeSecret||process.env.BROWSERPOD_BRIDGE_SECRET||crypto.randomBytes(24).toString('hex');
   let extOnline=0; const pending=new Map(); let queue=[]; const waiters=[];
+  const deliver=cmd=>{ while(waiters.length){ const w=waiters.shift(); if(w(cmd))return; } queue.push(cmd); };
   const log=(tool,scope,outcome,extra={})=>{s.activity=[{at:new Date().toISOString(),tool,scope,outcome,...extra},...s.activity].slice(0,200);save();};
   const auth=req=>{const t=(req.headers.authorization||'').replace(/^Bearer /,'');if(!t)return null;
     const h=Buffer.from(sha(t));
@@ -55,7 +56,7 @@ export function createServer(opts={}){
   const dispatch=(tool,args)=>new Promise((resolve,reject)=>{
     if(Date.now()-extOnline>35000 && !waiters.length) return reject(new Error('extension_offline: open Chrome with BrowserPod extension enabled'));
     const id=crypto.randomUUID(); pending.set(id,{resolve,reject});
-    const cmd={id,tool,args}; const w=waiters.shift(); if(w)w(cmd); else queue.push(cmd);
+    deliver({id,tool,args});
     setTimeout(()=>{if(pending.delete(id))reject(new Error('extension_timeout'))},opts.timeoutMs||30000);
   });
   const rpc=async(msg,client)=>{
@@ -128,8 +129,17 @@ export function createServer(opts={}){
       if(u.pathname==='/bridge/poll'){let cmd=queue.shift();
         while(cmd&&!pending.has(cmd.id))cmd=queue.shift(); // drop commands that already timed out
         if(cmd)return send(res,200,cmd);
-        return new Promise(r=>{const w=c=>{send(res,200,c);r()};waiters.push(w);
-          setTimeout(()=>{const i=waiters.indexOf(w);if(i>=0){waiters.splice(i,1);send(res,200,{id:null});r()}},opts.pollTimeoutMs||25000);});}
+        return new Promise(resolve=>{let done=false,timer=null;
+          const finish=()=>{if(!done){done=true;if(timer)clearTimeout(timer);resolve()}};
+          const w=c=>{
+            if(done||res.destroyed||res.writableEnded){finish();return false}
+            try{send(res,200,c);finish();return true}catch{finish();return false}
+          };
+          waiters.push(w);
+          res.on('close',()=>{const i=waiters.indexOf(w);if(i>=0){waiters.splice(i,1);finish()}});
+          timer=setTimeout(()=>{const i=waiters.indexOf(w);if(i>=0){waiters.splice(i,1);
+            try{send(res,200,{id:null})}catch{}}
+            finish()},opts.pollTimeoutMs||25000);});}
       if(u.pathname==='/bridge/result'&&req.method==='POST'){const b=await body(req);
         const p=b&&pending.get(b.id); if(p){pending.delete(b.id); b.error?p.reject(new Error(b.error)):p.resolve(b.result);}
         return send(res,202);}
