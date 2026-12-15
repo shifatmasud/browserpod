@@ -24,6 +24,7 @@ const results = []; const check = (name, ok, detail = '') => {
   if (!ok) process.exitCode = 1;
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const runId = Math.random().toString(36).slice(2, 10);
 
 // --- local test page -------------------------------------------------------
 const pageSrv = http.createServer((req, res) => {
@@ -32,7 +33,7 @@ const pageSrv = http.createServer((req, res) => {
   res.end(`<!doctype html><title>BrowserPod E2E</title><h1 id=h>Hello BrowserPod</h1>
     <input id=name placeholder="your name" aria-label="name input">
     <button id=go>Go button</button><p id=out>idle</p>
-    <a id=dl href="/api/ping" download="e2e.json">dl</a>
+    <a id=dl href="/api/ping" download="e2e-${runId}.json">dl</a>
     <div style="height:2000px"></div><p id=bottom>bottom-marker</p>
     <script>console.log('e2e-page-loaded');
     document.addEventListener('keydown',e=>console.log('keycode:'+e.code));
@@ -230,7 +231,7 @@ check('download link present in snapshot', !!dl, els.map(e => e.ref + ':' + e.ta
 await tool('browser_click', { tabId, ref: dl?.ref });
 await sleep(1200);
 r = await tool('browser_downloads', {});
-check('browser_downloads lists downloaded file', (r.out || []).some(d => d.filename.endsWith('e2e.json')),
+check('browser_downloads lists downloaded file', (r.out || []).some(d => d.filename.endsWith(`e2e-${runId}.json`)),
   JSON.stringify(r.out).slice(0, 200));
 
 r = await tool('browser_navigate', { url: pageUrl, newTab: true });
