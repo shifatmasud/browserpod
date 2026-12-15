@@ -153,5 +153,10 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   console.log(`[browserpod] MCP ${tls?'https':'http'}://${addr.address}:${addr.port}/mcp`);
   console.log('[browserpod] pairing code (owner only, rotates after pairing):',app.pairingCode());
   console.log('[browserpod] extension bridge secret (paste in extension popup):',app.bridgeSecret);
-  console.log('[browserpod] public HTTPS: tailscale funnel '+port+'  -> https://<host>.<tailnet>.ts.net/mcp');
+  const loopback=/^(127\.|::1$|\[?::1\]?|localhost$)/.test(addr.address);
+  if(tls||!loopback){
+    console.log(`[browserpod] ${tls?'TLS on':'WARNING: no TLS'} - ${addr.address} is ${loopback?'loopback':'network-reachable'}; /mcp, /pair and the bridge run over ${tls?'HTTPS':'plaintext HTTP'}.`);
+  }
+  if(!tls&&loopback)
+    console.log('[browserpod] public HTTPS: tailscale funnel '+port+'  -> https://<host>.<tailnet>.ts.net/mcp');
 }
