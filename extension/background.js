@@ -74,15 +74,23 @@ const tools={
     return{typedLength:(a.text||'').length,tabId:t.id};}, // never echo text
   async browser_key(a){const t=await activeTab(a.tabId);
     const mods={ctrl:2,control:2,alt:1,shift:8,meta:4,cmd:4};
-    const parts=String(a.key).split('+');const key=parts.pop();
+    const parts=String(a.key||'').split('+');let key=parts.pop();
+    if(!key)throw new Error('key_required');
     const modifiers=parts.reduce((m,p)=>m|(mods[p.toLowerCase()]||0),0);
+    const named={enter:'Enter',escape:'Escape',esc:'Escape',tab:'Tab',backspace:'Backspace',delete:'Delete',
+      arrowup:'ArrowUp',arrowdown:'ArrowDown',arrowleft:'ArrowLeft',arrowright:'ArrowRight',
+      home:'Home',end:'End',pageup:'PageUp',pagedown:'PageDown',space:' '};
+    key=named[key.toLowerCase()]||key;
     const codes={Enter:'Enter',Escape:'Escape',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',' ':'Space',
       '0':'Digit0','1':'Digit1','2':'Digit2','3':'Digit3','4':'Digit4','5':'Digit5','6':'Digit6','7':'Digit7','8':'Digit8','9':'Digit9',
       '-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',';':'Semicolon',"'":'Quote','`':'Backquote',',':'Comma','.':'Period','/':'Slash'};
     const code=codes[key]||(/^[a-z]$/i.test(key)?'Key'+key.toUpperCase():key);
-    const text=key.length===1?key:(key==='Enter'?'\r':'');
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyDown',key,code,modifiers,text});
-    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers});
+    const keyCodes={Enter:13,Escape:27,Tab:9,Backspace:8,Delete:46,ArrowUp:38,ArrowDown:40,ArrowLeft:37,ArrowRight:39,Home:36,End:35,PageUp:33,PageDown:34,' ':32};
+    const windowsVirtualKeyCode=keyCodes[key]||(/^[a-z0-9]$/i.test(key)?key.toUpperCase().charCodeAt(0):0);
+    const commandKey=modifiers&(1|2|4);
+    const text=commandKey?'':(key.length===1?key:(key==='Enter'?'\r':''));
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
+    await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
     return{key:a.key,tabId:t.id};},
   async browser_scroll(a){const t=await activeTab(a.tabId);
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
