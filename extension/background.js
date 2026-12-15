@@ -97,26 +97,33 @@ async function domClick(tabId,p){await execIn(tabId,pt=>{
   for(const t of['pointerover','mouseover','pointerdown','mousedown','pointerup','mouseup','click']){
     const Ev=t.startsWith('pointer')?PointerEvent:MouseEvent;
     e.dispatchEvent(new Ev(t,{bubbles:true,cancelable:true,clientX:pt.x,clientY:pt.y,button:0}));}},[p]);}
-async function domType(tabId,text){const ok=await execIn(tabId,txt=>{
-  const e=document.activeElement;
+async function domType(tabId,text,ref){const ok=await execIn(tabId,(txt,rf)=>{
+  // Target the ref element itself: pages can steal focus (untrusted clicks do
+  // not really move it), so activeElement is unreliable as the typing target.
+  const e=(rf&&document.querySelector('[data-browserpod-ref="'+CSS.escape(rf)+'"]'))||document.activeElement;
   if(!e||e===document.body)return'no_focus';
-  if(document.execCommand&&document.execCommand('insertText',false,txt))return'ok';
-  const proto=e instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+  const isArea=e.tagName==='TEXTAREA';
+  const isInput=e.tagName==='INPUT'&&!/^(button|submit|checkbox|radio|file|image|range|color|hidden|reset)$/i.test(e.type||'text');
+  if(!isArea&&!isInput&&!e.isContentEditable)return'not_editable:'+e.tagName.toLowerCase();
+  if(e.focus)e.focus();
+  if(document.activeElement===e&&document.execCommand&&document.execCommand('insertText',false,txt))return'ok';
+  if(e.isContentEditable)return'focus_failed'; // contenteditable has no value setter; insertText is the only path
+  const proto=isArea?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
   const set=proto&&Object.getOwnPropertyDescriptor(proto,'value')?.set;
-  if(!set||!('value'in e))return'not_editable';
+  if(!set)return'not_editable';
   set.call(e,(e.value||'')+txt);
   e.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:txt}));
-  e.dispatchEvent(new Event('change',{bubbles:true})); return'ok';},[text]);
-  if(ok!=='ok')throw new Error('type_failed: '+ok+' - click/focus a field first');}
-async function domKey(tabId,k){await execIn(tabId,kd=>{
-  const e=document.activeElement||document.body;
+  e.dispatchEvent(new Event('change',{bubbles:true})); return'ok';},[text,ref||null]);
+  if(ok!=='ok')throw new Error('type_failed: '+ok);}
+async function domKey(tabId,k,ref){await execIn(tabId,(kd,rf)=>{
+  const e=(rf&&document.querySelector('[data-browserpod-ref="'+CSS.escape(rf)+'"]'))||document.activeElement||document.body;
   const init={key:kd.key,code:kd.code,bubbles:true,cancelable:true,
     ctrlKey:!!(kd.modifiers&2),altKey:!!(kd.modifiers&1),metaKey:!!(kd.modifiers&4),shiftKey:!!(kd.modifiers&8)};
   e.dispatchEvent(new KeyboardEvent('keydown',init));
   if(kd.key&&kd.key.length===1)e.dispatchEvent(new KeyboardEvent('keypress',init));
   e.dispatchEvent(new KeyboardEvent('keyup',init));
   // Enter submits a form only from a single-line control, never textarea/contenteditable.
-  if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k]);}
+  if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k,ref||null]);}
 async function waitForTabLoad(tabId,url){
   await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;B.tabs.onUpdated.removeListener(f);r();}};
     const f=(id,info)=>{if(id===tabId&&info.status==='complete')fin();};
@@ -164,8 +171,8 @@ const tools={
         // elementFromPoint may hit a child/overlay; the ref element itself is the typing target.
         await execIn(t.id,r=>document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]')?.focus?.(),[a.ref]);}}
     if(hasCdp)await cdp(t.id,'Input.insertText',{text:a.text||''});
-    else await domType(t.id,a.text||'');
-    if(a.submit)await tools.browser_key({tabId:t.id,key:'Enter'});
+    else await domType(t.id,a.text||'',a.ref);
+    if(a.submit)await tools.browser_key({tabId:t.id,key:'Enter',ref:a.ref});
     return{typedLength:(a.text||'').length,tabId:t.id};}, // never echo text
   async browser_key(a){const t=await activeTab(a.tabId);
     const mods={ctrl:2,control:2,alt:1,shift:8,meta:4,cmd:4};
@@ -187,7 +194,7 @@ const tools={
     if(hasCdp){
       await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
       await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
-    }else await domKey(t.id,{key,code,modifiers});
+    }else await domKey(t.id,{key,code,modifiers},a.ref);
     return{key:a.key,tabId:t.id};},
   async browser_scroll(a){const t=await activeTab(a.tabId);
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
