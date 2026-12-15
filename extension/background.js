@@ -15,6 +15,7 @@ async function cdp(tabId,method,params={}){
   return chrome.debugger.sendCommand({tabId},method,params);
 }
 chrome.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
+chrome.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);attached.delete(id);});
 chrome.debugger.onEvent.addListener((src,method,p)=>{
   const push=(m,v)=>{const a=m.get(src.tabId)||[];a.push(v);m.set(src.tabId,a.slice(-100));};
   if(method==='Runtime.consoleAPICalled')push(consoleLog,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
@@ -33,7 +34,7 @@ const snapshotFn=()=>{ // runs in page; refs stable within page load
 };
 async function execIn(tabId,func,args=[]){
   const [r]=await chrome.scripting.executeScript({target:{tabId},func,args}); return r.result; }
-async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector(`[data-browserpod-ref="${r}"]`);
+async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]');
   if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
 async function mouse(tabId,type,x,y,button='left',clickCount=1){
@@ -75,8 +76,10 @@ const tools={
     const mods={ctrl:2,control:2,alt:1,shift:8,meta:4,cmd:4};
     const parts=String(a.key).split('+');const key=parts.pop();
     const modifiers=parts.reduce((m,p)=>m|(mods[p.toLowerCase()]||0),0);
-    const codes={Enter:'Enter',Escape:'Escape',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',' ':'Space'};
-    const code=codes[key]||(key.length===1?('Key'+key.toUpperCase()):key);
+    const codes={Enter:'Enter',Escape:'Escape',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',Home:'Home',End:'End',PageUp:'PageUp',PageDown:'PageDown',' ':'Space',
+      '0':'Digit0','1':'Digit1','2':'Digit2','3':'Digit3','4':'Digit4','5':'Digit5','6':'Digit6','7':'Digit7','8':'Digit8','9':'Digit9',
+      '-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',';':'Semicolon',"'":'Quote','`':'Backquote',',':'Comma','.':'Period','/':'Slash'};
+    const code=codes[key]||(/^[a-z]$/i.test(key)?'Key'+key.toUpperCase():key);
     const text=key.length===1?key:(key==='Enter'?'\r':'');
     await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyDown',key,code,modifiers,text});
     await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers});
@@ -99,7 +102,9 @@ async function loop(){ if(loopRunning)return; loopRunning=true;
   try{ while(true){
     const c=await cfg(); if(!c.secret){await new Promise(r=>setTimeout(r,3000));continue;}
     try{
-      const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret}});
+      const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret},
+        signal:AbortSignal.timeout(40000)}); // server holds polls up to 25s
+      if(!res.ok){await new Promise(r=>setTimeout(r,5000));continue;} // e.g. 401 wrong secret: don't hot-loop
       const cmd=await res.json();
       if(cmd&&cmd.id){
         let out; const fresh=await cfg();
