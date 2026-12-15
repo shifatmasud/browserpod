@@ -63,6 +63,21 @@ test('pause kill switch refuses tools, revoke removes client',async()=>{
   await fetch(base+'/admin/revoke',{method:'POST',headers:{'x-browserpod-bridge':'test-secret','Content-Type':'application/json'},body:JSON.stringify({all:true})});
   assert.equal(app.state.clients.length,0); close();
 });
+test('pairing: origin guard, backoff + code rotation on failed attempts',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'browserpod-'));
+  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',pairMaxFails:3});
+  const addr=await app.listen(0); const base=`http://127.0.0.1:${addr.port}`;
+  const before=app.pairingCode();
+  const evil=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://evil.example'},
+    body:JSON.stringify({code:before})});
+  assert.equal(evil.status,403);
+  await Promise.all([0,1,2].map(()=>fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:'000000'})})));
+  assert.notEqual(app.pairingCode(),before); // rotated after 3 failures
+  const ok=await (await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:app.pairingCode(),scopes:['browser:read']})})).json();
+  assert.ok(ok.token); app.srv.close();
+});
 test('tool catalog covers full control surface',()=>{
   const names=TOOLS.map(t=>t.name);
   for(const n of ['browser_tabs','browser_navigate','browser_screenshot','browser_click','browser_type','browser_key',

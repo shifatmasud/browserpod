@@ -42,7 +42,7 @@ export function createState(dir){
 export function createServer(opts={}){
   const dir=opts.stateDir||process.env.BROWSERPOD_STATE||path.join(process.env.HOME||'.','.browserpod');
   const {s,save}=createState(dir);
-  let pairingCode=String(crypto.randomInt(100000,1000000));
+  let pairingCode=String(crypto.randomInt(100000,1000000)); let pairFails=0;
   const bridgeSecret=opts.bridgeSecret||process.env.BROWSERPOD_BRIDGE_SECRET||crypto.randomBytes(24).toString('hex');
   let extOnline=0; const pending=new Map(); let queue=[]; const waiters=[];
   const log=(tool,scope,outcome,extra={})=>{s.activity=[{at:new Date().toISOString(),tool,scope,outcome,...extra},...s.activity].slice(0,200);save();};
@@ -88,16 +88,27 @@ export function createServer(opts={}){
   const body=req=>new Promise(r=>{let d='';req.on('data',c=>{d+=c;if(d.length>5e6)req.destroy()});req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch{r(null)}})});
   const handler=async(req,res)=>{
     const u=new URL(req.url,'http://x');
-    // DNS-rebinding guard (MCP spec): reject browser origins except extension pages
+    // DNS-rebinding guard (MCP spec): reject browser origins except extension pages.
+    // /pair is covered too: a foreign-origin page can otherwise reach it with a
+    // simple (no-preflight) POST and brute-force the owner code.
     const origin=req.headers.origin;
-    if(origin&&!/^chrome-extension:\/\//.test(origin)&&u.pathname==='/mcp')return send(res,403,{error:'origin_forbidden'});
+    if(origin&&!/^chrome-extension:\/\//.test(origin)&&(u.pathname==='/mcp'||u.pathname==='/pair'))
+      return send(res,403,{error:'origin_forbidden'});
     if(u.pathname==='/.well-known/oauth-protected-resource')return send(res,200,
       {resource:'/mcp',authorization_servers:[],bearer_methods_supported:['header'],
        scopes_supported:['browser:read','browser:control','browser:evaluate','browser:cookies']});
     if(u.pathname==='/health')return send(res,200,{ok:true,extensionOnline:Date.now()-extOnline<35000,paused:s.paused});
     if(u.pathname==='/pair'&&req.method==='POST'){const b=await body(req);
       if(s.paused)return send(res,423,{error:'paused'});
-      if(!b||b.code!==pairingCode)return send(res,401,{error:'bad_pairing_code'});
+      const codeOk=b&&typeof b.code==='string'&&b.code.length===pairingCode.length
+        &&crypto.timingSafeEqual(Buffer.from(b.code),Buffer.from(pairingCode));
+      if(!codeOk){pairFails++;const delay=Math.min(5000,pairFails*250);
+        if(pairFails>=(opts.pairMaxFails||10)){pairFails=0;
+          pairingCode=String(crypto.randomInt(100000,1000000));
+          console.log('[browserpod] pairing code rotated after failed attempts; new code:',pairingCode);}
+        await new Promise(r=>setTimeout(r,delay));
+        return send(res,401,{error:'bad_pairing_code'});}
+      pairFails=0;
       const scopes=(b.scopes||['browser:read']).filter(x=>['browser:read','browser:control','browser:evaluate','browser:cookies'].includes(x));
       const token=crypto.randomBytes(32).toString('hex');
       s.clients.push({id:crypto.randomUUID(),name:String(b.name||'agent').slice(0,60),scopes,tokenHash:sha(token),at:Date.now()});save();
