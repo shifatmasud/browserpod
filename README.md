@@ -1,0 +1,71 @@
+# BrowserPod — your real Chrome, driven by your paired AI agent over MCP
+
+**Purpose:** Most people do not run a flagship agent cloud. They run one real Chrome,
+logged into their real life, on a modest machine. BrowserPod lets an AI agent they
+paired — and can pause or revoke in one click — control that browser fully over an
+HTTPS JSON-RPC MCP server, with honest limits upfront.
+
+Sibling of [WinPod](https://github.com/shifatmasud/winpod) (Windows PC) and
+[DroidPod](https://github.com/HyunSeob/droidpod) (Android phone): same trust model —
+owner pairing code, scopes, pause kill switch, revoke, activity log, typed text
+never recorded.
+
+## Honest architecture (read this first)
+
+A Chrome extension **cannot listen on an HTTPS port**. No extension can. So BrowserPod is two parts:
+
+```
+AI agent ──HTTPS JSON-RPC (MCP streamable HTTP)──▶ companion (Node, 127.0.0.1:8765)
+                                                      ▲ long-poll bridge (secret)
+                                              Chrome extension (MV3)
+                                                tabs · scripting · debugger/CDP
+Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
+               (or BROWSERPOD_TLS_CERT/KEY for direct TLS)
+```
+
+## Run it
+
+1. `node companion/server.mjs` — prints pairing code + bridge secret (owner only).
+2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `extension/`.
+3. Extension popup: paste bridge secret, Save.
+4. `tailscale funnel 8765` for public HTTPS (optional; localhost works for local agents).
+5. Pair agent: `POST /pair {"code":"<owner code>","name":"my-agent","scopes":["browser:read","browser:control"]}`
+   → bearer token. Code rotates after every pairing. Never send the code to the agent in chat;
+   type it only into the pairing request you control.
+6. Agent connects MCP streamable HTTP to `https://…/mcp` with `Authorization: Bearer <token>`.
+
+## Tools (18)
+
+Read (`browser:read`): `browser_status` `browser_tabs` `browser_snapshot` (interactive
+elements with refs, Playwright-MCP style) `browser_screenshot` `browser_console`
+`browser_network` `browser_downloads` `browser_wait`
+Control (`browser:control`, includes read): `browser_navigate` `browser_tab_new/close/focus`
+`browser_click` (ref or x/y) `browser_type` `browser_key` `browser_scroll`
+Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
+`browser_cookies` (`browser:cookies`).
+
+## Trust controls
+
+- Pairing code only on companion console; rotates after pairing; tokens stored hashed.
+- Scopes per client; evaluate/cookies are separate grants, hidden from tools/list otherwise.
+- **Pause kill switch** in extension popup + companion: refuses MCP tools and pairing.
+- Revoke one/all clients (`POST /admin/revoke`, bridge-secret only).
+- Activity log: tool, scope, outcome, time. **Typed text never recorded — length only.**
+- Chrome shows its yellow "started debugging this browser" banner while CDP is attached.
+  That visibility is a feature; BrowserPod does not hide it.
+- Origin guard on /mcp (DNS-rebinding), binds 127.0.0.1 by default.
+
+## Limitations (v0.1.0)
+
+- Not on Chrome Web Store yet; load unpacked. Debugger permission is powerful — audit the code.
+- No OAuth authorization-server flow yet (bearer pairing only); protected-resource metadata is served.
+- MV3 service worker can sleep; companion reports `extension_offline` honestly instead of hanging.
+- Snapshot refs are per page-load; re-snapshot after navigation.
+- Network log: method/url/status only, no bodies. Console/network capture starts on first attach.
+- One Chrome profile per companion. No CAPTCHA solving, no stealth, by design.
+
+## Test
+`npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,
+evaluate gate, typed-text-never-logged, pause/revoke, tool catalog.
+
+MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUDY.md) · Security: [SECURITY.md](SECURITY.md)
