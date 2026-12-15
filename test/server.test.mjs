@@ -4,7 +4,7 @@ import { createServer, TOOLS } from '../companion/server.mjs';
 
 async function setup(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'browserpod-'));
-  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',timeoutMs:5000});
+  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',timeoutMs:5000,pollTimeoutMs:150});
   const addr=await app.listen(0); const base=`http://127.0.0.1:${addr.port}`;
   // fake extension: answer every poll
   let stop=false; const seen=[];
@@ -77,6 +77,48 @@ test('pairing: origin guard, backoff + code rotation on failed attempts',async()
   const ok=await (await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({code:app.pairingCode(),scopes:['browser:read']})})).json();
   assert.ok(ok.token); app.srv.close();
+});
+test('timed-out queued command is never delivered to the extension',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'browserpod-'));
+  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',timeoutMs:300,pollTimeoutMs:150});
+  const addr=await app.listen(0); const base=`http://127.0.0.1:${addr.port}`;
+  const {token}=await (await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:app.pairingCode(),scopes:['browser:read']})})).json();
+  // mark extension online without holding a poll open, so the next command is queued
+  await fetch(base+'/bridge/result',{method:'POST',
+    headers:{'x-browserpod-bridge':'test-secret','Content-Type':'application/json'},body:'{"id":"warmup"}'});
+  const r=await (await fetch(base+'/mcp',{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'browser_tabs',arguments:{}}})})).json();
+  assert.match(r.result.content[0].text,/extension_timeout/);
+  // extension reconnects: must not receive the stale command
+  const poll=await (await fetch(base+'/bridge/poll',{headers:{'x-browserpod-bridge':'test-secret'}})).json();
+  assert.equal(poll.id,null); app.srv.close();
+});
+test('abandoned long-poll waiter does not blackhole commands',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'browserpod-'));
+  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',timeoutMs:1000,pollTimeoutMs:1000});
+  const addr=await app.listen(0); const base=`http://127.0.0.1:${addr.port}`;
+  const {token}=await (await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:app.pairingCode(),scopes:['browser:read']})})).json();
+  const ac=new AbortController();
+  const dead=fetch(base+'/bridge/poll',{headers:{'x-browserpod-bridge':'test-secret'},signal:ac.signal}).catch(()=>null);
+  await new Promise(r=>setTimeout(r,50)); ac.abort(); await dead;
+  await new Promise(r=>setTimeout(r,50));
+  const live=fetch(base+'/bridge/poll',{headers:{'x-browserpod-bridge':'test-secret'}}).then(async res=>{
+    const cmd=await res.json();
+    if(cmd.id)await fetch(base+'/bridge/result',{method:'POST',
+      headers:{'x-browserpod-bridge':'test-secret','Content-Type':'application/json'},
+      body:JSON.stringify({id:cmd.id,result:{ok:true}})});
+    return cmd;
+  });
+  await new Promise(r=>setTimeout(r,50));
+  const r=await (await fetch(base+'/mcp',{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'browser_tabs',arguments:{}}})})).json();
+  assert.equal(r.result.isError,false,JSON.stringify(r));
+  const cmd=await live; assert.equal(cmd.tool,'browser_tabs');
+  app.srv.close();
 });
 test('tool catalog covers full control surface',()=>{
   const names=TOOLS.map(t=>t.name);
