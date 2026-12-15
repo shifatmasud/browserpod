@@ -1,0 +1,32 @@
+# BrowserPod companion - systemd user service.
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user ~/.config/browserpod
+#   mkdir -p ~/.local/share/browserpod/companion
+#   cp companion/server.mjs ~/.local/share/browserpod/companion/
+#   cp companion/browserpod.service ~/.config/systemd/user/
+#   create ~/.config/browserpod/browserpod.env (see docs/QUICKSTART.md)
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now browserpod
+#
+# ExecStart relies on systemd's default search path (which covers
+# /usr/bin and /usr/local/bin). If node lives elsewhere (nvm, custom
+# prefix), replace "node" with its absolute path.
+
+[Unit]
+Description=BrowserPod companion MCP server
+Documentation=https://github.com/shifatmasud/browserpod
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/browserpod
+EnvironmentFile=%h/.config/browserpod/browserpod.env
+ExecStart=node %h/.local/share/browserpod/companion/server.mjs
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
