@@ -109,6 +109,7 @@ export function createServer(opts={}){
         await new Promise(r=>setTimeout(r,delay));
         return send(res,401,{error:'bad_pairing_code'});}
       pairFails=0;
+      if(b.scopes!==undefined&&!Array.isArray(b.scopes))return send(res,400,{error:'scopes_must_be_array'});
       const scopes=(b.scopes||['browser:read']).filter(x=>['browser:read','browser:control','browser:evaluate','browser:cookies'].includes(x));
       const token=crypto.randomBytes(32).toString('hex');
       s.clients.push({id:crypto.randomUUID(),name:String(b.name||'agent').slice(0,60),scopes,tokenHash:sha(token),at:Date.now()});save();
@@ -140,7 +141,12 @@ export function createServer(opts={}){
       return send(res,200,{clients:s.clients.length});}
     return send(res,404,{error:'not found'});
   };
-  const srv=(opts.tls?https.createServer(opts.tls,handler):http.createServer(handler));
+  const guarded=(req,res)=>{handler(req,res).catch(e=>{
+    console.error('[browserpod] request handler error:',e);
+    if(res.headersSent){res.destroy();return}
+    try{send(res,500,{error:'internal_error'})}catch{}
+  })};
+  const srv=(opts.tls?https.createServer(opts.tls,guarded):http.createServer(guarded));
   return {srv,pairingCode:()=>pairingCode,bridgeSecret,state:s,
     listen:(port=8765,host='127.0.0.1')=>new Promise(r=>srv.listen(port,host,()=>r(srv.address())))};
 }
