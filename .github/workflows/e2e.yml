@@ -1,0 +1,66 @@
+name: e2e
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chrome-e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 22: the e2e harness uses the global WebSocket client for CDP.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Resolve Chrome binary (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for c in google-chrome google-chrome-stable chromium chromium-browser; do
+            if command -v "$c" >/dev/null 2>&1; then
+              echo "CHROME_BIN=$(command -v "$c")" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+          if [ -z "$CHROME_BIN" ]; then echo "no Chrome/Chromium found"; exit 1; fi
+          "$CHROME_BIN" --version
+
+      - name: Resolve Chrome binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $c = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                 "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+                 "$env:LocalAppData\Google\Chrome\Application\chrome.exe") |
+               Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $c) { throw "no Chrome found" }
+          echo "CHROME_BIN=$c" >> $env:GITHUB_ENV
+          & $c --version
+
+      # Loads the unpacked extension into real Chrome (headless=new) via CDP
+      # Extensions.loadUnpacked, pairs an agent over MCP, exercises all tools.
+      - name: Real-Chrome e2e
+        run: node test/e2e-chrome.mjs --evidence docs/proof
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-proof-${{ matrix.os }}
+          path: docs/proof/
+          if-no-files-found: warn

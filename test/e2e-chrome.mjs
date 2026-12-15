@@ -24,16 +24,19 @@ const results = []; const check = (name, ok, detail = '') => {
   if (!ok) process.exitCode = 1;
 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const runId = Math.random().toString(36).slice(2, 10);
 
 // --- local test page -------------------------------------------------------
 const pageSrv = http.createServer((req, res) => {
   if (req.url === '/api/ping') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end('{"pong":true}'); }
-  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.writeHead(200, { 'Content-Type': 'text/html', 'Set-Cookie': 'e2e-cookie=crumb; Path=/; SameSite=Lax' });
   res.end(`<!doctype html><title>BrowserPod E2E</title><h1 id=h>Hello BrowserPod</h1>
     <input id=name placeholder="your name" aria-label="name input">
     <button id=go>Go button</button><p id=out>idle</p>
+    <a id=dl href="/api/ping" download="e2e-${runId}.json">dl</a>
     <div style="height:2000px"></div><p id=bottom>bottom-marker</p>
     <script>console.log('e2e-page-loaded');
+    document.addEventListener('keydown',e=>console.log('keycode:'+e.code));
     document.getElementById('go').onclick=async()=>{console.log('go-clicked');
       const r=await fetch('/api/ping');const j=await r.json();
       document.getElementById('out').textContent='clicked:'+j.pong;};
@@ -47,7 +50,7 @@ const pageUrl = `http://127.0.0.1:${pageSrv.address().port}/`;
 // --- companion -------------------------------------------------------------
 const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-state-'));
 const bridgeSecret = 'e2e-bridge-secret-' + Math.random().toString(36).slice(2);
-const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000 });
+const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000, pollTimeoutMs: 1500 });
 const addr = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${addr.port}`;
 console.log('companion', base, 'page', pageUrl);
@@ -143,14 +146,14 @@ const pair = await (await fetch(base + '/pair', { method: 'POST', headers: { 'Co
   body: JSON.stringify({ code: app.pairingCode(), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
 check('pair agent read+control', !!pair.token, JSON.stringify(pair.scopes));
 let rpcId = 0;
-async function rpc(method, params) {
+async function rpc(method, params, token = pair.token) {
   const r = await fetch(base + '/mcp', { method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pair.token },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }) });
   return { status: r.status, body: await r.json().catch(() => null) };
 }
-async function tool(name, args = {}) {
-  const { body } = await rpc('tools/call', { name, arguments: args });
+async function tool(name, args = {}, token = pair.token) {
+  const { body } = await rpc('tools/call', { name, arguments: args }, token);
   const c = body?.result?.content || [];
   const text = c.find(x => x.type === 'text')?.text;
   let parsed; try { parsed = JSON.parse(text); } catch { parsed = text; }
@@ -203,6 +206,99 @@ check('browser_network captures /api/ping 200', (r.out?.requests || []).some(x =
   JSON.stringify(r.out?.requests).slice(0, 200));
 r = await tool('browser_evaluate', { tabId, script: '1+1' });
 check('browser_evaluate gated scope_required', !!r.error && String(r.error.message).includes('scope_required'), JSON.stringify(r.error));
+
+// --- full tool-surface coverage ---------------------------------------------
+await tool('browser_key', { tabId, key: '5' });
+await sleep(300);
+r = await tool('browser_console', { tabId });
+check('browser_key digit maps to Digit5 code', JSON.stringify(r.out).includes('keycode:Digit5'),
+  JSON.stringify(r.out?.messages).slice(-160));
+
+r = await tool('browser_type', { tabId, ref: input.ref, text: 'x', submit: true });
+r = await tool('browser_wait', { tabId, text: 'entered', ms: 5000 });
+check('browser_type submit:true fires Enter', r.out?.found === 'entered', JSON.stringify(r.out));
+
+r = await tool('browser_click', { tabId, x: button.x, y: button.y });
+check('browser_click x/y', !r.isError, JSON.stringify(r.out));
+r = await tool('browser_wait', { tabId, text: 'clicked:true', ms: 5000 });
+check('x/y click hit the button', r.out?.found === 'clicked:true', JSON.stringify(r.out));
+
+r = await tool('browser_scroll', { tabId, ref: button.ref });
+check('browser_scroll to ref', r.out?.scrolledTo === button.ref, JSON.stringify(r.out));
+
+const dl = els.find(e => e.tag === 'a' && e.name === 'dl');
+check('download link present in snapshot', !!dl, els.map(e => e.ref + ':' + e.tag).join(','));
+await tool('browser_click', { tabId, ref: dl?.ref });
+await sleep(1200);
+r = await tool('browser_downloads', {});
+check('browser_downloads lists downloaded file', (r.out || []).some(d => d.filename.endsWith(`e2e-${runId}.json`)),
+  JSON.stringify(r.out).slice(0, 200));
+
+r = await tool('browser_navigate', { url: pageUrl, newTab: true });
+check('browser_navigate newTab', Number.isInteger(r.out?.tabId), JSON.stringify(r.out));
+await tool('browser_tab_close', { tabId: r.out?.tabId });
+
+r = await tool('browser_tab_new', { url: pageUrl });
+const tabId2 = r.out?.tabId;
+check('browser_tab_new', Number.isInteger(tabId2), JSON.stringify(r.out));
+await tool('browser_tab_focus', { tabId: tabId2 });
+r = await tool('browser_tabs', {});
+check('browser_tab_focus activates tab', (r.out || []).find(t => t.tabId === tabId2)?.active === true,
+  JSON.stringify(r.out).slice(0, 160));
+await tool('browser_tab_close', { tabId: tabId2 });
+r = await tool('browser_tabs', {});
+check('browser_tab_close removes tab', !(r.out || []).some(t => t.tabId === tabId2),
+  JSON.stringify(r.out).slice(0, 160));
+
+// gated scopes exercised positively via a second paired client
+const pair2 = await (await fetch(base + '/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: app.pairingCode(), name: 'e2e-agent-gated',
+    scopes: ['browser:evaluate', 'browser:cookies'] }) })).json();
+check('pair gated client (also exercises code rotation)', !!pair2.token, JSON.stringify(pair2.scopes));
+r = await tool('browser_evaluate', { tabId, script: '20+22' }, pair2.token);
+check('browser_evaluate returns result', r.out?.result === 42, JSON.stringify(r.out));
+r = await tool('browser_cookies', { url: pageUrl }, pair2.token);
+check('browser_cookies returns values', (r.out || []).some(c => c.name === 'e2e-cookie' && c.value === 'crumb'),
+  JSON.stringify(r.out).slice(0, 200));
+r = await tool('browser_cookies', { url: pageUrl });
+check('browser_cookies gated scope_required', !!r.error && String(r.error.message).includes('scope_required'),
+  JSON.stringify(r.error));
+
+const ping = await rpc('ping', {});
+check('MCP ping', ping.status === 200 && ping.body?.result !== undefined, JSON.stringify(ping.body));
+const notif = await fetch(base + '/mcp', { method: 'POST',
+  headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pair.token },
+  body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+check('notification gets 202, no body', notif.status === 202, 'status ' + notif.status);
+
+// --- bridge endpoint + protocol coverage ------------------------------------
+const badSecret = { 'x-browserpod-bridge': 'wrong-secret' };
+const b1 = await fetch(base + '/bridge/poll', { headers: badSecret });
+check('bridge poll rejects wrong secret', b1.status === 401, 'status ' + b1.status);
+const b2 = await fetch(base + '/bridge/result', { method: 'POST',
+  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"id":"x","result":{}}' });
+check('bridge result rejects wrong secret', b2.status === 401, 'status ' + b2.status);
+const b3 = await fetch(base + '/admin/revoke', { method: 'POST',
+  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"all":true}' });
+check('admin revoke rejects wrong secret', b3.status === 401, 'status ' + b3.status);
+
+const heartbeat = await (await fetch(base + '/bridge/poll',
+  { headers: { 'x-browserpod-bridge': bridgeSecret } })).json();
+check('idle bridge poll returns heartbeat {id:null}', heartbeat && heartbeat.id === null,
+  JSON.stringify(heartbeat));
+
+// two parallel calls must serialize over the single-poll bridge via the queue
+const [par1, par2] = await Promise.all([tool('browser_tabs'), tool('browser_downloads')]);
+check('parallel calls drain via bridge queue', Array.isArray(par1.out) && Array.isArray(par2.out),
+  JSON.stringify(par1.error || par2.error || ''));
+
+// MCP-side timeout while the tool still runs in the extension: the late result
+// is dropped and the bridge must stay functional.
+r = await tool('browser_wait', { tabId, ms: 25000 }); // companion timeoutMs is 20s
+check('MCP call times out while tool still runs',
+  r.isError && JSON.stringify(r.out).includes('extension_timeout'), JSON.stringify(r.out));
+r = await tool('browser_tabs');
+check('bridge survives post-timeout result post', Array.isArray(r.out), JSON.stringify(r.error));
 
 // typed text must not be in activity log / state file / status
 const stateRaw = fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8');
