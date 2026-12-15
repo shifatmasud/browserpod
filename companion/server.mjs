@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// BrowserPod companion: MCP (Streamable HTTP, JSON-RPC 2.0) <-> extension bridge.
+// Zero dependencies. Binds 127.0.0.1 by default; put Tailscale Funnel in front for HTTPS.
+import http from 'node:http'; import https from 'node:https';
+import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+export const TOOLS = [
+ ['browser_status','browser:read','Extension connected?, paused?, tab count, recent activity (typed text never recorded)'],
+ ['browser_tabs','browser:read','List tabs {tabId,url,title,active}'],
+ ['browser_snapshot','browser:read','Accessibility/DOM snapshot of interactive elements with refs (Playwright-MCP style)'],
+ ['browser_screenshot','browser:read','PNG screenshot of tab (CDP Page.captureScreenshot)'],
+ ['browser_console','browser:read','Recent console messages for tab'],
+ ['browser_network','browser:read','Recent network requests for tab (method,url,status; no bodies)'],
+ ['browser_downloads','browser:read','Recent downloads'],
+ ['browser_cookies','browser:cookies','Cookies for a URL. Gated scope; values returned only to paired client.'],
+ ['browser_navigate','browser:control','Navigate tab (or new tab) to http(s) URL'],
+ ['browser_tab_new','browser:control','Open new tab'],
+ ['browser_tab_close','browser:control','Close tab'],
+ ['browser_tab_focus','browser:control','Focus/activate tab'],
+ ['browser_click','browser:control','Click by snapshot ref or x/y (CDP Input)'],
+ ['browser_type','browser:control','Type text into ref/focus. Text length logged only, never the text.'],
+ ['browser_key','browser:control','Press key/combo e.g. Enter, ctrl+a'],
+ ['browser_scroll','browser:control','Scroll by dy or to ref'],
+ ['browser_wait','browser:read','Wait ms or until text appears'],
+ ['browser_evaluate','browser:evaluate','Run JS in page main world. Gated scope, off unless paired with it.'],
+].map(([name,scope,description])=>({name,scope,description,
+  inputSchema:{type:'object',properties:{tabId:{type:'number'},url:{type:'string'},ref:{type:'string'},
+    x:{type:'number'},y:{type:'number'},text:{type:'string'},key:{type:'string'},dy:{type:'number'},
+    ms:{type:'number'},script:{type:'string'},submit:{type:'boolean'}},additionalProperties:true},
+  annotations:{readOnlyHint:scope==='browser:read',destructiveHint:scope!=='browser:read',openWorldHint:true}}));
+
+const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
+export function createState(dir){
+  fs.mkdirSync(dir,{recursive:true});
+  const file=path.join(dir,'state.json');
+  let s={clients:[],paused:false,activity:[]};
+  try{s={...s,...JSON.parse(fs.readFileSync(file,'utf8'))}}catch{}
+  const save=()=>fs.writeFileSync(file,JSON.stringify(s,null,2),{mode:0o600});
+  return {s,save,file};
+}
+export function createServer(opts={}){
+  const dir=opts.stateDir||process.env.BROWSERPOD_STATE||path.join(process.env.HOME||'.','.browserpod');
+  const {s,save}=createState(dir);
+  let pairingCode=String(crypto.randomInt(100000,1000000));
+  const bridgeSecret=opts.bridgeSecret||process.env.BROWSERPOD_BRIDGE_SECRET||crypto.randomBytes(24).toString('hex');
+  let extOnline=0; const pending=new Map(); let queue=[]; const waiters=[];
+  const log=(tool,scope,outcome,extra={})=>{s.activity=[{at:new Date().toISOString(),tool,scope,outcome,...extra},...s.activity].slice(0,200);save();};
+  const auth=req=>{const t=(req.headers.authorization||'').replace(/^Bearer /,'');if(!t)return null;
+    return s.clients.find(c=>crypto.timingSafeEqual(Buffer.from(c.tokenHash),Buffer.from(sha(t))))||null;};
+  const dispatch=(tool,args)=>new Promise((resolve,reject)=>{
+    if(Date.now()-extOnline>35000 && !waiters.length) return reject(new Error('extension_offline: open Chrome with BrowserPod extension enabled'));
+    const id=crypto.randomUUID(); pending.set(id,{resolve,reject});
+    const cmd={id,tool,args}; const w=waiters.shift(); if(w)w(cmd); else queue.push(cmd);
+    setTimeout(()=>{if(pending.delete(id))reject(new Error('extension_timeout'))},opts.timeoutMs||30000);
+  });
+  const rpc=async(msg,client)=>{
+    const reply=(result)=>({jsonrpc:'2.0',id:msg.id,result});
+    const err=(code,message)=>({jsonrpc:'2.0',id:msg.id,error:{code,message}});
+    if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.1.0'}});
+    if(msg.method==='notifications/initialized')return null;
+    if(msg.method==='ping')return reply({});
+    if(msg.method==='tools/list')return reply({tools:TOOLS.filter(t=>client.scopes.includes(t.scope)||
+      (t.scope==='browser:read'&&client.scopes.includes('browser:control'))).map(({scope,...t})=>t)});
+    if(msg.method==='tools/call'){
+      const name=msg.params?.name,args=msg.params?.arguments||{};
+      const tool=TOOLS.find(t=>t.name===name); if(!tool)return err(-32602,'unknown tool '+name);
+      const ok=client.scopes.includes(tool.scope)||(tool.scope==='browser:read'&&client.scopes.includes('browser:control'));
+      if(!ok)return err(-32001,`scope_required: ${tool.scope}`);
+      if(s.paused)return err(-32002,'paused: owner kill switch is on');
+      const extra=name==='browser_type'?{textLength:(args.text||'').length}:{};
+      try{
+        let out;
+        if(name==='browser_status')out={extensionOnline:Date.now()-extOnline<35000,paused:s.paused,
+          clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,5)};
+        else out=await dispatch(name,args);
+        log(name,tool.scope,'ok',extra);
+        const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:'image/png'},
+          {type:'text',text:JSON.stringify({...out,__image:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
+        return reply({content,isError:false});
+      }catch(e){log(name,tool.scope,'error',extra);return reply({content:[{type:'text',text:String(e.message||e)}],isError:true});}
+    }
+    return err(-32601,'method not found '+msg.method);
+  };
+  const send=(res,code,obj,headers={})=>{const b=obj===undefined?'':JSON.stringify(obj);
+    res.writeHead(code,{'Content-Type':'application/json',...headers});res.end(b);};
+  const body=req=>new Promise(r=>{let d='';req.on('data',c=>{d+=c;if(d.length>5e6)req.destroy()});req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch{r(null)}})});
+  const handler=async(req,res)=>{
+    const u=new URL(req.url,'http://x');
+    // DNS-rebinding guard (MCP spec): reject browser origins except extension pages
+    const origin=req.headers.origin;
+    if(origin&&!/^chrome-extension:\/\//.test(origin)&&u.pathname==='/mcp')return send(res,403,{error:'origin_forbidden'});
+    if(u.pathname==='/.well-known/oauth-protected-resource')return send(res,200,
+      {resource:'/mcp',authorization_servers:[],bearer_methods_supported:['header'],
+       scopes_supported:['browser:read','browser:control','browser:evaluate','browser:cookies']});
+    if(u.pathname==='/health')return send(res,200,{ok:true,extensionOnline:Date.now()-extOnline<35000,paused:s.paused});
+    if(u.pathname==='/pair'&&req.method==='POST'){const b=await body(req);
+      if(s.paused)return send(res,423,{error:'paused'});
+      if(!b||b.code!==pairingCode)return send(res,401,{error:'bad_pairing_code'});
+      const scopes=(b.scopes||['browser:read']).filter(x=>['browser:read','browser:control','browser:evaluate','browser:cookies'].includes(x));
+      const token=crypto.randomBytes(32).toString('hex');
+      s.clients.push({id:crypto.randomUUID(),name:String(b.name||'agent').slice(0,60),scopes,tokenHash:sha(token),at:Date.now()});save();
+      pairingCode=String(crypto.randomInt(100000,1000000)); // rotate after every pairing
+      console.log('[browserpod] paired client; new pairing code:',pairingCode);
+      return send(res,200,{token,scopes,mcp:'/mcp'});}
+    if(u.pathname.startsWith('/bridge/')){
+      if(req.headers['x-browserpod-bridge']!==bridgeSecret)return send(res,401,{error:'bridge_auth'});
+      extOnline=Date.now();
+      if(u.pathname==='/bridge/poll'){const cmd=queue.shift();
+        if(cmd)return send(res,200,cmd);
+        return new Promise(r=>{const w=c=>{send(res,200,c);r()};waiters.push(w);
+          setTimeout(()=>{const i=waiters.indexOf(w);if(i>=0){waiters.splice(i,1);send(res,200,{id:null});r()}},25000);});}
+      if(u.pathname==='/bridge/result'&&req.method==='POST'){const b=await body(req);
+        const p=b&&pending.get(b.id); if(p){pending.delete(b.id); b.error?p.reject(new Error(b.error)):p.resolve(b.result);}
+        return send(res,202);}
+      if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
+    }
+    if(u.pathname==='/mcp'){
+      if(req.method==='GET')return send(res,405,{error:'no server-initiated stream; POST JSON-RPC'});
+      const client=auth(req); if(!client)return send(res,401,{error:'unauthorized: pair first (POST /pair with owner code)'},
+        {'WWW-Authenticate':'Bearer resource_metadata="/.well-known/oauth-protected-resource"'});
+      const msg=await body(req); if(!msg||msg.jsonrpc!=='2.0')return send(res,400,{jsonrpc:'2.0',id:null,error:{code:-32700,message:'parse error'}});
+      const out=await rpc(msg,client); if(out===null)return send(res,202); return send(res,200,out);
+    }
+    if(u.pathname==='/admin/revoke'&&req.method==='POST'){ // localhost-only owner action via bridge secret
+      if(req.headers['x-browserpod-bridge']!==bridgeSecret)return send(res,401,{error:'bridge_auth'});
+      const b=await body(req); s.clients=b?.all?[]:s.clients.filter(c=>c.name!==b?.name); save();
+      return send(res,200,{clients:s.clients.length});}
+    return send(res,404,{error:'not found'});
+  };
+  const srv=(opts.tls?https.createServer(opts.tls,handler):http.createServer(handler));
+  return {srv,pairingCode:()=>pairingCode,bridgeSecret,state:s,
+    listen:(port=8765,host='127.0.0.1')=>new Promise(r=>srv.listen(port,host,()=>r(srv.address())))};
+}
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+  const port=Number(process.env.PORT||8765);
+  const tls=process.env.BROWSERPOD_TLS_CERT?{cert:fs.readFileSync(process.env.BROWSERPOD_TLS_CERT),
+    key:fs.readFileSync(process.env.BROWSERPOD_TLS_KEY)}:null;
+  const app=createServer({tls});
+  const addr=await app.listen(port,process.env.HOST||'127.0.0.1');
+  console.log(`[browserpod] MCP ${tls?'https':'http'}://${addr.address}:${addr.port}/mcp`);
+  console.log('[browserpod] pairing code (owner only, rotates after pairing):',app.pairingCode());
+  console.log('[browserpod] extension bridge secret (paste in extension popup):',app.bridgeSecret);
+  console.log('[browserpod] public HTTPS: tailscale funnel '+port+'  -> https://<host>.<tailnet>.ts.net/mcp');
+}
