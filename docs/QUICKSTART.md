@@ -1,8 +1,9 @@
 # Quickstart
 
 Companion as a persistent `systemd --user` service + Chrome extension + a paired
-agent. About 5 minutes. For a one-off run, `node companion/server.mjs` and skip
-to [step 4](#4-load-the-extension).
+agent. About 5 minutes. Fast path: `companion/install.sh` does steps 2-3 (idempotent,
+keeps an existing env file; `--uninstall` removes the unit). For a one-off run,
+`node companion/server.mjs` and skip to [step 4](#4-load-the-extension).
 
 ## 1. Requirements
 
