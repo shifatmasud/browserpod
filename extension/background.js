@@ -83,8 +83,8 @@ const snapshotFn=()=>{ // runs in page; refs stable within page load
         name:(e.getAttribute('aria-label')||e.innerText||(e.type==='password'?'':e.value)||e.placeholder||'').trim().slice(0,120),
         x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})};
 };
-async function execIn(tabId,func,args=[]){
-  const [r]=await B.scripting.executeScript({target:{tabId},func,args}); return r.result; }
+async function execIn(tabId,func,args=[],world){
+  const [r]=await B.scripting.executeScript({target:{tabId},func,args,...(world?{world}:{} )}); return r.result; }
 async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]');
   if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
@@ -130,7 +130,7 @@ async function domKey(tabId,k,ref){await execIn(tabId,(kd,rf)=>{
   if((kd.key&&kd.key.length===1)||kd.key==='Enter')e.dispatchEvent(mk('keypress'));
   e.dispatchEvent(mk('keyup'));
   // Enter submits a form only from a single-line control, never textarea/contenteditable.
-  if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k,ref||null]);}
+  if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k,ref||null],'MAIN');}
 async function waitForTabLoad(tabId,url){
   await new Promise(r=>{let done=false;const fin=()=>{if(!done){done=true;B.tabs.onUpdated.removeListener(f);r();}};
     const f=(id,info)=>{if(id===tabId&&info.status==='complete')fin();};
