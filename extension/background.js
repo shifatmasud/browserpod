@@ -117,11 +117,18 @@ async function domType(tabId,text,ref){const ok=await execIn(tabId,(txt,rf)=>{
   if(ok!=='ok')throw new Error('type_failed: '+ok);}
 async function domKey(tabId,k,ref){await execIn(tabId,(kd,rf)=>{
   const e=(rf&&document.querySelector('[data-browserpod-ref="'+CSS.escape(rf)+'"]'))||document.activeElement||document.body;
+  if(e.focus)e.focus(); // key handlers on real sites are often focus-dependent
   const init={key:kd.key,code:kd.code,bubbles:true,cancelable:true,
     ctrlKey:!!(kd.modifiers&2),altKey:!!(kd.modifiers&1),metaKey:!!(kd.modifiers&4),shiftKey:!!(kd.modifiers&8)};
-  e.dispatchEvent(new KeyboardEvent('keydown',init));
-  if(kd.key&&kd.key.length===1)e.dispatchEvent(new KeyboardEvent('keypress',init));
-  e.dispatchEvent(new KeyboardEvent('keyup',init));
+  const mk=type=>{const ev=new KeyboardEvent(type,init);
+    // Legacy handlers read keyCode/which, which the constructor cannot set -
+    // shadow the prototype getters with own properties instead.
+    Object.defineProperty(ev,'keyCode',{value:kd.keyCode||0});
+    Object.defineProperty(ev,'which',{value:kd.keyCode||0});
+    return ev;};
+  e.dispatchEvent(mk('keydown'));
+  if((kd.key&&kd.key.length===1)||kd.key==='Enter')e.dispatchEvent(mk('keypress'));
+  e.dispatchEvent(mk('keyup'));
   // Enter submits a form only from a single-line control, never textarea/contenteditable.
   if(kd.key==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.isContentEditable)e.form.requestSubmit();},[k,ref||null]);}
 async function waitForTabLoad(tabId,url){
@@ -194,7 +201,7 @@ const tools={
     if(hasCdp){
       await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
       await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
-    }else await domKey(t.id,{key,code,modifiers},a.ref);
+    }else await domKey(t.id,{key,code,modifiers,keyCode:windowsVirtualKeyCode},a.ref);
     return{key:a.key,tabId:t.id};},
   async browser_scroll(a){const t=await activeTab(a.tabId);
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
