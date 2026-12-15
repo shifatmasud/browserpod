@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from '../companion/server.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const extDir = path.join(root, 'extension');
+const extDir = process.env.BP_EXT ? path.resolve(process.env.BP_EXT) : path.join(root, 'extension');
+const evidenceName = process.env.BP_EVIDENCE_NAME || 'e2e-chrome';
 const chromeBin = process.env.CHROME_BIN;
 if (!chromeBin) { console.error('Set CHROME_BIN to a full Chrome/Chromium binary'); process.exit(2); }
 const evidenceDir = process.argv.includes('--evidence')
@@ -337,6 +338,6 @@ const summary = { at: new Date().toISOString(), chromeBin: path.basename(chromeB
   extensionId: extId, passed: results.filter(x => x.ok).length, total: results.length, results };
 console.log(`\n${summary.passed}/${summary.total} checks passed`);
 if (evidenceDir) { fs.mkdirSync(evidenceDir, { recursive: true });
-  fs.writeFileSync(path.join(evidenceDir, 'e2e-chrome.json'), JSON.stringify(summary, null, 2)); }
+  fs.writeFileSync(path.join(evidenceDir, evidenceName + '.json'), JSON.stringify(summary, null, 2)); }
 cleanup();
 process.exit(process.exitCode || 0);

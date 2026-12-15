@@ -84,7 +84,9 @@ Firefox has no `chrome.debugger`, so control runs on honest fallbacks:
 events** for click/type/key/scroll — most handlers fire, but `isTrusted`
 checks and browser-level shortcuts (real Ctrl+A select-all, F5) do not.
 Console capture hooks `console.*` at `document_start`; messages logged before
-the hook are missed.
+the hook are missed. `npm run test:e2e:dom` runs the real-Chrome e2e against a
+build without the `debugger` permission, so every tool takes the Firefox DOM
+backend - same checks, 27/27.
 
 ## Test
 `npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,
