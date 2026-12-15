@@ -50,7 +50,7 @@ const pageUrl = `http://127.0.0.1:${pageSrv.address().port}/`;
 // --- companion -------------------------------------------------------------
 const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-state-'));
 const bridgeSecret = 'e2e-bridge-secret-' + Math.random().toString(36).slice(2);
-const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000 });
+const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000, pollTimeoutMs: 1500 });
 const addr = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${addr.port}`;
 console.log('companion', base, 'page', pageUrl);
@@ -270,6 +270,35 @@ const notif = await fetch(base + '/mcp', { method: 'POST',
   headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pair.token },
   body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
 check('notification gets 202, no body', notif.status === 202, 'status ' + notif.status);
+
+// --- bridge endpoint + protocol coverage ------------------------------------
+const badSecret = { 'x-browserpod-bridge': 'wrong-secret' };
+const b1 = await fetch(base + '/bridge/poll', { headers: badSecret });
+check('bridge poll rejects wrong secret', b1.status === 401, 'status ' + b1.status);
+const b2 = await fetch(base + '/bridge/result', { method: 'POST',
+  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"id":"x","result":{}}' });
+check('bridge result rejects wrong secret', b2.status === 401, 'status ' + b2.status);
+const b3 = await fetch(base + '/admin/revoke', { method: 'POST',
+  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"all":true}' });
+check('admin revoke rejects wrong secret', b3.status === 401, 'status ' + b3.status);
+
+const heartbeat = await (await fetch(base + '/bridge/poll',
+  { headers: { 'x-browserpod-bridge': bridgeSecret } })).json();
+check('idle bridge poll returns heartbeat {id:null}', heartbeat && heartbeat.id === null,
+  JSON.stringify(heartbeat));
+
+// two parallel calls must serialize over the single-poll bridge via the queue
+const [par1, par2] = await Promise.all([tool('browser_tabs'), tool('browser_downloads')]);
+check('parallel calls drain via bridge queue', Array.isArray(par1.out) && Array.isArray(par2.out),
+  JSON.stringify(par1.error || par2.error || ''));
+
+// MCP-side timeout while the tool still runs in the extension: the late result
+// is dropped and the bridge must stay functional.
+r = await tool('browser_wait', { tabId, ms: 25000 }); // companion timeoutMs is 20s
+check('MCP call times out while tool still runs',
+  r.isError && JSON.stringify(r.out).includes('extension_timeout'), JSON.stringify(r.out));
+r = await tool('browser_tabs');
+check('bridge survives post-timeout result post', Array.isArray(r.out), JSON.stringify(r.error));
 
 // typed text must not be in activity log / state file / status
 const stateRaw = fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8');
