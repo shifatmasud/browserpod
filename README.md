@@ -86,8 +86,8 @@ MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUD
   (`/api/ping` 200), evaluate refused `scope_required`, typed text absent
   from activity log + state file, popup Pause refused tools, Resume restored,
   revoke → 401. Evidence: [docs/proof/e2e-chrome.json](docs/proof/e2e-chrome.json)
-  · [docs/proof/e2e-screenshot.png](docs/proof/e2e-screenshot.png) ·
-  harness [test/e2e-chrome.mjs](test/e2e-chrome.mjs). Honest scope: local test
+  · harness [test/e2e-chrome.mjs](test/e2e-chrome.mjs) (also writes
+  `docs/proof/e2e-screenshot.png` locally on each run). Honest scope: local test
   page + fresh profile, not the owner's logged-in profile; that remains a
   load-unpacked on his machine, now de-risked.
 - 2026-12-15 Upsy Chrome test attempt: Upsy browser is Chrome, but its tool
