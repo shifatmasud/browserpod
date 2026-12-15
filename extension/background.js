@@ -12,14 +12,13 @@ async function cfg(){return B.storage.local.get({companion:'http://127.0.0.1:876
 async function activeTab(id){ if(id) return B.tabs.get(id);
   const [t]=await B.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
 const push=(m,id,v)=>{const a=m.get(id)||[];a.push(v);m.set(id,a.slice(-100));};
-// Firefox upgrades plain-http requests from extension pages to non-loopback
-// hosts to HTTPS; a plaintext companion on a LAN/VPN address is unreachable.
+// Plain-http companions on non-loopback hosts are unreachable from extension
+// pages: Firefox upgrades the requests to HTTPS, Chrome enforces CORS.
 const insecureRemoteHttp=url=>{ try{const u=new URL(url);
   if(u.protocol!=='http:')return false;
   const h=u.hostname;
   return !(h==='localhost'||h.endsWith('.localhost')||h==='[::1]'||h==='::1'||/^127\.\d+\.\d+\.\d+$/.test(h));
 }catch{return false} };
-const isFirefox=typeof B.runtime?.getBrowserInfo==='function';
 async function cdp(tabId,method,params={}){
   if(!attached.has(tabId)){ await B.debugger.attach({tabId},'1.3'); attached.add(tabId);
     await B.debugger.sendCommand({tabId},'Page.enable');
@@ -230,8 +229,8 @@ async function loop(){ if(loopRunning)return; loopRunning=true;
           headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},body:JSON.stringify(out)});
       }
     }catch(e){
-      if(isFirefox&&insecureRemoteHttp(c.companion)&&!loop.warnedPlainHttp){ loop.warnedPlainHttp=true;
-        console.warn('[browserpod] companion is plain http on a non-loopback host - Firefox upgrades the request to HTTPS and the bridge cannot connect. Use http://127.0.0.1 (e.g. ssh -L tunnel) or real HTTPS.'); }
+      if(insecureRemoteHttp(c.companion)&&!loop.warnedPlainHttp){ loop.warnedPlainHttp=true;
+        console.warn('[browserpod] companion is plain http on a non-loopback host - unreachable from extension pages (Firefox upgrades to HTTPS, Chrome blocks as CORS). Use http://127.0.0.1 (e.g. ssh -L tunnel) or real HTTPS.'); }
       await new Promise(r=>setTimeout(r,2000));}
   } } finally { loopRunning=false; }
 }
