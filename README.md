@@ -89,7 +89,11 @@ Firefox has no `chrome.debugger`, so control runs on honest fallbacks:
 events** for click/type/key/scroll — most handlers fire, but `isTrusted`
 checks and browser-level shortcuts (real Ctrl+A select-all, F5) do not.
 Console capture hooks `console.*` at `document_start`; messages logged before
-the hook are missed. Key events target the snapshot ref element in the MAIN
+the hook are missed. The hook runs in the page's MAIN world, so any page script
+can postMessage fake entries into the relay - console entries are not proof the
+page produced them. Capture (console + network, both browsers) only records
+while a bridge secret is configured and the owner is not paused; pause means no
+new entries, matching Chrome's capture-while-attached model. Key events target the snapshot ref element in the MAIN
 world (legacy `keyCode`/`which` are shadowed on) because pages like google.com
 steal focus and read legacy key properties; even so, JS-driven UI state - an
 open autocomplete dropdown swallowing the first Enter - is real behavior, so

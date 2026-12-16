@@ -349,6 +349,14 @@ for (let i = 0; i < 10 && !pausedErr; i++) {
   else await sleep(300);
 }
 check('paused: MCP tools refused', !!pausedErr, JSON.stringify(pausedErr || r.error || r.out));
+
+// capture gate: page activity while paused must not be recorded (either backend)
+const bpTargets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+const pageTarget = bpTargets.find(t => t.type === 'page' && t.url.startsWith(pageUrl));
+check('test tab reachable via harness CDP', !!pageTarget, (bpTargets.length || 0) + ' targets');
+await cdpEval(pageTarget.webSocketDebuggerUrl,
+  `console.log('e2e-paused-${runId}');fetch('paused-${runId}.txt').catch(()=>{});'noise'`).catch(() => {});
+await sleep(800);
 msg = await openPopupAndClick('pause');
 check('popup Resume', String(msg).includes('Resumed'), msg);
 let resumed = false;
@@ -358,6 +366,17 @@ for (let i = 0; i < 10 && !resumed; i++) {
   else await sleep(300);
 }
 check('resumed: tools work again', resumed, JSON.stringify(r.error || ''));
+
+await sleep(500); // capture gate reopens via storage.onChanged
+await cdpEval(pageTarget.webSocketDebuggerUrl,
+  `console.log('e2e-resumed-${runId}');fetch('resumed-${runId}.txt').catch(()=>{});'noise'`).catch(() => {});
+await sleep(800);
+r = await tool('browser_console', { tabId });
+check('capture gate: console dropped while paused', !JSON.stringify(r.out).includes(`e2e-paused-${runId}`), JSON.stringify(r.out?.messages).slice(-140));
+check('capture gate: console captured after resume', JSON.stringify(r.out).includes(`e2e-resumed-${runId}`), JSON.stringify(r.out?.messages).slice(-140));
+r = await tool('browser_network', { tabId });
+check('capture gate: request dropped while paused', !JSON.stringify(r.out).includes(`paused-${runId}.txt`), JSON.stringify(r.out?.requests).slice(-140));
+check('capture gate: request captured after resume', JSON.stringify(r.out).includes(`resumed-${runId}.txt`), JSON.stringify(r.out?.requests).slice(-140));
 
 // revoke -> 401
 const rev = await fetch(base + '/admin/revoke', { method: 'POST',
