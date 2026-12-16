@@ -2,13 +2,13 @@
 // Starts the companion on loopback only, pairs internally (no code printed to
 // stdout), forwards newline-delimited JSON-RPC stdin -> /mcp -> stdout.
 // Diagnostics go to stderr. Internal pairing grants read+control scopes by
-// default; set BROWSERPOD_STDIO_SCOPES=evaluate,cookies only intentionally.
+// default; set BROWSERPOD_STDIO_SCOPES=browser:evaluate,browser:cookies only intentionally.
 // Without a paired extension, tools/list works and browser_* calls return an
 // honest "extension not connected" error.
 import readline from 'node:readline';
 import { createServer } from './server.mjs';
 
-const scopes = (process.env.BROWSERPOD_STDIO_SCOPES || 'read,control').split(',').map(s => s.trim()).filter(Boolean);
+const scopes = (process.env.BROWSERPOD_STDIO_SCOPES || 'browser:read,browser:control').split(',').map(s => s.trim()).filter(Boolean);
 const app = createServer({ pairingCode: process.env.BROWSERPOD_PAIRING_CODE || undefined });
 const addr = await app.listen(Number(process.env.BROWSERPOD_STDIO_PORT || 0), '127.0.0.1');
 const base = 'http://127.0.0.1:' + addr.port;
