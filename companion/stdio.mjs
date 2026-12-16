@@ -12,7 +12,7 @@ const scopes = (process.env.BROWSERPOD_STDIO_SCOPES || 'browser:read,browser:con
 const app = createServer({ pairingCode: process.env.BROWSERPOD_PAIRING_CODE || undefined });
 const addr = await app.listen(Number(process.env.BROWSERPOD_STDIO_PORT || 0), '127.0.0.1');
 const base = 'http://127.0.0.1:' + addr.port;
-const pairRes = await fetch(base + '/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: app.pairingCode, name: 'stdio', scopes }) });
+const pairRes = await fetch(base + '/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: app.pairingCode(), name: 'stdio', scopes }) });
 if (!pairRes.ok) { console.error('browserpod stdio: internal pairing failed'); process.exit(1); }
 const { token } = await pairRes.json();
 console.error('browserpod stdio ready (loopback, scopes: ' + scopes.join(',') + ')');
