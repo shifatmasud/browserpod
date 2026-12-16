@@ -312,18 +312,28 @@ check('typed text absent from activity log + state', !stateRaw.includes(secretTe
 // popup load, storage write and pause POST outrun hardcoded delays.
 async function openPopupAndClick(buttonId) {
   const t = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extId}/popup.html`, { method: 'PUT' })).json();
-  const v = await cdpEval(t.webSocketDebuggerUrl,
-    `new Promise(res=>{const start=Date.now();
-      const tryClick=()=>{const b=document.getElementById('${buttonId}');
-        if(!b){if(Date.now()-start<4000)return setTimeout(tryClick,150);return res('button_missing');}
-        b.click();
-        const poll=()=>{const m=document.getElementById('msg').textContent;
-          if(m||Date.now()-start>8000)return res(m);
-          setTimeout(poll,150);};
-        poll();};
-      setTimeout(tryClick,300);})`);
-  await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
-  return v;
+  try {
+    // quick non-awaitPromise evals only: a long awaited promise can be lost
+    // forever if the still-committing extension page destroys the js context
+    const quick = async (expr) => {
+      try { return await cdpEval(t.webSocketDebuggerUrl, expr); } catch { return undefined; }
+    };
+    let ready = false;
+    for (let i = 0; i < 30 && !ready; i++) {
+      ready = await quick(`document.readyState==='complete'&&!!document.getElementById('${buttonId}')`) === true;
+      if (!ready) await sleep(200);
+    }
+    if (!ready) return 'popup_not_ready';
+    await quick(`document.getElementById('${buttonId}').click(); 'clicked'`);
+    for (let i = 0; i < 40; i++) {
+      const m = await quick(`document.getElementById('msg').textContent`);
+      if (m) return m;
+      await sleep(200);
+    }
+    return '';
+  } finally {
+    await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
+  }
 }
 let msg = await openPopupAndClick('pause');
 check('popup Pause kill switch', String(msg).includes('Paused'), msg);
