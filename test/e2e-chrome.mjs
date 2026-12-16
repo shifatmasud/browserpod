@@ -307,23 +307,42 @@ r = await tool('browser_status');
 check('typed text absent from activity log + state', !stateRaw.includes(secretText) && !JSON.stringify(r.out).includes(secretText),
   'activity: ' + JSON.stringify(r.out?.recentActivity).slice(0, 200));
 
-// pause kill switch via popup page (real popup.html click), then resume
+// pause kill switch via popup page (real popup.html click), then resume.
+// Polls instead of fixed sleeps - Windows runners are slow enough that the
+// popup load, storage write and pause POST outrun hardcoded delays.
 async function openPopupAndClick(buttonId) {
   const t = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extId}/popup.html`, { method: 'PUT' })).json();
-  await sleep(800);
   const v = await cdpEval(t.webSocketDebuggerUrl,
-    `document.getElementById('${buttonId}').click(); new Promise(r=>setTimeout(()=>r(document.getElementById('msg').textContent),600))`);
+    `new Promise(res=>{const start=Date.now();
+      const tryClick=()=>{const b=document.getElementById('${buttonId}');
+        if(!b){if(Date.now()-start<4000)return setTimeout(tryClick,150);return res('button_missing');}
+        b.click();
+        const poll=()=>{const m=document.getElementById('msg').textContent;
+          if(m||Date.now()-start>8000)return res(m);
+          setTimeout(poll,150);};
+        poll();};
+      setTimeout(tryClick,300);})`);
   await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
   return v;
 }
 let msg = await openPopupAndClick('pause');
 check('popup Pause kill switch', String(msg).includes('Paused'), msg);
-r = await tool('browser_tabs');
-check('paused: MCP tools refused', !!r.error && String(r.error.message).includes('paused'), JSON.stringify(r.error));
+let pausedErr = null;
+for (let i = 0; i < 10 && !pausedErr; i++) {
+  r = await tool('browser_tabs');
+  if (r.error && String(r.error.message).includes('paused')) pausedErr = r.error;
+  else await sleep(300);
+}
+check('paused: MCP tools refused', !!pausedErr, JSON.stringify(pausedErr || r.error || r.out));
 msg = await openPopupAndClick('pause');
 check('popup Resume', String(msg).includes('Resumed'), msg);
-r = await tool('browser_tabs');
-check('resumed: tools work again', Array.isArray(r.out), '');
+let resumed = false;
+for (let i = 0; i < 10 && !resumed; i++) {
+  r = await tool('browser_tabs');
+  if (Array.isArray(r.out)) resumed = true;
+  else await sleep(300);
+}
+check('resumed: tools work again', resumed, JSON.stringify(r.error || ''));
 
 // revoke -> 401
 const rev = await fetch(base + '/admin/revoke', { method: 'POST',
