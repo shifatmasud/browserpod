@@ -230,10 +230,15 @@ check('browser_scroll to ref', r.out?.scrolledTo === button.ref, JSON.stringify(
 const dl = els.find(e => e.tag === 'a' && e.name === 'dl');
 check('download link present in snapshot', !!dl, els.map(e => e.ref + ':' + e.tag).join(','));
 await tool('browser_click', { tabId, ref: dl?.ref });
-await sleep(1200);
-r = await tool('browser_downloads', {});
-check('browser_downloads lists downloaded file', (r.out || []).some(d => d.filename.endsWith(`e2e-${runId}.json`)),
-  JSON.stringify(r.out).slice(0, 200));
+// chrome populates download filename asynchronously; on slow CI runners a
+// fixed sleep is not enough - poll until the item materializes
+let dlHit = null;
+for (let i = 0; i < 20 && !dlHit; i++) {
+  await sleep(400);
+  r = await tool('browser_downloads', {});
+  dlHit = (r.out || []).find(d => d.filename.endsWith(`e2e-${runId}.json`));
+}
+check('browser_downloads lists downloaded file', !!dlHit, JSON.stringify(r.out).slice(0, 200));
 
 r = await tool('browser_navigate', { url: pageUrl, newTab: true });
 check('browser_navigate newTab', Number.isInteger(r.out?.tabId), JSON.stringify(r.out));
