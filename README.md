@@ -45,7 +45,7 @@ Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
 Persistent install (systemd user service, remote browser, troubleshooting):
 [docs/QUICKSTART.md](docs/QUICKSTART.md) · unit template: [companion/browserpod.service](companion/browserpod.service)
 
-## Tools (18)
+## stdio transport / Docker (Glama) — `npm run stdio` or the included Dockerfile (Node 20, non-root) starts the companion on loopback, pairs internally with browser:read+browser:control, and speaks newline JSON-RPC on stdin/stdout. No browser in the container: tools/list works, browser_* calls return extension_offline until a real extension pairs.  ## Tools (18)
 
 Read (`browser:read`): `browser_status` `browser_tabs` `browser_snapshot` (interactive
 elements with refs, Playwright-MCP style) `browser_screenshot` `browser_console`
