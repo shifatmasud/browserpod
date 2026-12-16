@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from '../companion/server.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const extDir = path.join(root, 'extension');
+const extDir = process.env.BP_EXT ? path.resolve(process.env.BP_EXT) : path.join(root, 'extension');
+const evidenceName = process.env.BP_EVIDENCE_NAME || 'e2e-chrome';
 const chromeBin = process.env.CHROME_BIN;
 if (!chromeBin) { console.error('Set CHROME_BIN to a full Chrome/Chromium binary'); process.exit(2); }
 const evidenceDir = process.argv.includes('--evidence')
@@ -229,10 +230,15 @@ check('browser_scroll to ref', r.out?.scrolledTo === button.ref, JSON.stringify(
 const dl = els.find(e => e.tag === 'a' && e.name === 'dl');
 check('download link present in snapshot', !!dl, els.map(e => e.ref + ':' + e.tag).join(','));
 await tool('browser_click', { tabId, ref: dl?.ref });
-await sleep(1200);
-r = await tool('browser_downloads', {});
-check('browser_downloads lists downloaded file', (r.out || []).some(d => d.filename.endsWith(`e2e-${runId}.json`)),
-  JSON.stringify(r.out).slice(0, 200));
+// chrome populates download filename asynchronously; on slow CI runners a
+// fixed sleep is not enough - poll until the item materializes
+let dlHit = null;
+for (let i = 0; i < 20 && !dlHit; i++) {
+  await sleep(400);
+  r = await tool('browser_downloads', {});
+  dlHit = (r.out || []).find(d => d.filename.endsWith(`e2e-${runId}.json`));
+}
+check('browser_downloads lists downloaded file', !!dlHit, JSON.stringify(r.out).slice(0, 200));
 
 r = await tool('browser_navigate', { url: pageUrl, newTab: true });
 check('browser_navigate newTab', Number.isInteger(r.out?.tabId), JSON.stringify(r.out));
@@ -306,23 +312,71 @@ r = await tool('browser_status');
 check('typed text absent from activity log + state', !stateRaw.includes(secretText) && !JSON.stringify(r.out).includes(secretText),
   'activity: ' + JSON.stringify(r.out?.recentActivity).slice(0, 200));
 
-// pause kill switch via popup page (real popup.html click), then resume
+// pause kill switch via popup page (real popup.html click), then resume.
+// Polls instead of fixed sleeps - Windows runners are slow enough that the
+// popup load, storage write and pause POST outrun hardcoded delays.
 async function openPopupAndClick(buttonId) {
   const t = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extId}/popup.html`, { method: 'PUT' })).json();
-  await sleep(800);
-  const v = await cdpEval(t.webSocketDebuggerUrl,
-    `document.getElementById('${buttonId}').click(); new Promise(r=>setTimeout(()=>r(document.getElementById('msg').textContent),600))`);
-  await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
-  return v;
+  try {
+    // quick non-awaitPromise evals only: a long awaited promise can be lost
+    // forever if the still-committing extension page destroys the js context
+    const quick = async (expr) => {
+      try { return await cdpEval(t.webSocketDebuggerUrl, expr); } catch { return undefined; }
+    };
+    let ready = false;
+    for (let i = 0; i < 30 && !ready; i++) {
+      ready = await quick(`document.readyState==='complete'&&!!document.getElementById('${buttonId}')`) === true;
+      if (!ready) await sleep(200);
+    }
+    if (!ready) return 'popup_not_ready';
+    await quick(`document.getElementById('${buttonId}').click(); 'clicked'`);
+    for (let i = 0; i < 40; i++) {
+      const m = await quick(`document.getElementById('msg').textContent`);
+      if (m) return m;
+      await sleep(200);
+    }
+    return '';
+  } finally {
+    await fetch(`http://127.0.0.1:${debugPort}/json/close/${t.id}`).catch(() => {});
+  }
 }
 let msg = await openPopupAndClick('pause');
 check('popup Pause kill switch', String(msg).includes('Paused'), msg);
-r = await tool('browser_tabs');
-check('paused: MCP tools refused', !!r.error && String(r.error.message).includes('paused'), JSON.stringify(r.error));
+let pausedErr = null;
+for (let i = 0; i < 10 && !pausedErr; i++) {
+  r = await tool('browser_tabs');
+  if (r.error && String(r.error.message).includes('paused')) pausedErr = r.error;
+  else await sleep(300);
+}
+check('paused: MCP tools refused', !!pausedErr, JSON.stringify(pausedErr || r.error || r.out));
+
+// capture gate: page activity while paused must not be recorded (either backend)
+const bpTargets = await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json();
+const pageTarget = bpTargets.find(t => t.type === 'page' && t.url.startsWith(pageUrl));
+check('test tab reachable via harness CDP', !!pageTarget, (bpTargets.length || 0) + ' targets');
+await cdpEval(pageTarget.webSocketDebuggerUrl,
+  `console.log('e2e-paused-${runId}');fetch('paused-${runId}.txt').catch(()=>{});'noise'`).catch(() => {});
+await sleep(800);
 msg = await openPopupAndClick('pause');
 check('popup Resume', String(msg).includes('Resumed'), msg);
-r = await tool('browser_tabs');
-check('resumed: tools work again', Array.isArray(r.out), '');
+let resumed = false;
+for (let i = 0; i < 10 && !resumed; i++) {
+  r = await tool('browser_tabs');
+  if (Array.isArray(r.out)) resumed = true;
+  else await sleep(300);
+}
+check('resumed: tools work again', resumed, JSON.stringify(r.error || ''));
+
+await sleep(500); // capture gate reopens via storage.onChanged
+await cdpEval(pageTarget.webSocketDebuggerUrl,
+  `console.log('e2e-resumed-${runId}');fetch('resumed-${runId}.txt').catch(()=>{});'noise'`).catch(() => {});
+await sleep(800);
+r = await tool('browser_console', { tabId });
+check('capture gate: console dropped while paused', !JSON.stringify(r.out).includes(`e2e-paused-${runId}`), JSON.stringify(r.out?.messages).slice(-140));
+check('capture gate: console captured after resume', JSON.stringify(r.out).includes(`e2e-resumed-${runId}`), JSON.stringify(r.out?.messages).slice(-140));
+r = await tool('browser_network', { tabId });
+check('capture gate: request dropped while paused', !JSON.stringify(r.out).includes(`paused-${runId}.txt`), JSON.stringify(r.out?.requests).slice(-140));
+check('capture gate: request captured after resume', JSON.stringify(r.out).includes(`resumed-${runId}.txt`), JSON.stringify(r.out?.requests).slice(-140));
 
 // revoke -> 401
 const rev = await fetch(base + '/admin/revoke', { method: 'POST',
@@ -337,6 +391,6 @@ const summary = { at: new Date().toISOString(), chromeBin: path.basename(chromeB
   extensionId: extId, passed: results.filter(x => x.ok).length, total: results.length, results };
 console.log(`\n${summary.passed}/${summary.total} checks passed`);
 if (evidenceDir) { fs.mkdirSync(evidenceDir, { recursive: true });
-  fs.writeFileSync(path.join(evidenceDir, 'e2e-chrome.json'), JSON.stringify(summary, null, 2)); }
+  fs.writeFileSync(path.join(evidenceDir, evidenceName + '.json'), JSON.stringify(summary, null, 2)); }
 cleanup();
 process.exit(process.exitCode || 0);

@@ -27,8 +27,16 @@ Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
 
 1. `node companion/server.mjs` — prints pairing code + bridge secret (owner only).
 2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `extension/`.
+   Firefox: `npm run build` → `about:debugging#/runtime/this-firefox` → **Load
+   Temporary Add-on** → `dist/browserpod-firefox/manifest.json` (temporary until
+   signed, see below).
 3. Extension popup: paste bridge secret, Save.
 4. `tailscale funnel 8765` for public HTTPS (optional; localhost works for local agents).
+   **The companion URL must be loopback or real HTTPS.** Plain http on a LAN/VPN
+   address is unreachable from extension pages in both browsers - Firefox upgrades
+   the requests to HTTPS, Chrome blocks them as CORS. For a browser in another
+   machine/VM, tunnel instead: `ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@host`
+   and keep the popup at `http://127.0.0.1:8765`.
 5. Pair agent: `POST /pair {"code":"<owner code>","name":"my-agent","scopes":["browser:read","browser:control"]}`
    → bearer token. Code rotates after every pairing. Never send the code to the agent in chat;
    type it only into the pairing request you control.
@@ -65,7 +73,33 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 - MV3 service worker can sleep; companion reports `extension_offline` honestly instead of hanging.
 - Snapshot refs are per page-load; re-snapshot after navigation.
 - Network log: method/url/status only, no bodies. Console/network capture starts on first attach.
-- One Chrome profile per companion. No CAPTCHA solving, no stealth, by design.
+- One browser profile per companion. No CAPTCHA solving, no stealth, by design.
+
+## Firefox
+
+`npm run build` emits `dist/browserpod-firefox/` from `extension/` +
+`extension/manifest.firefox.json` (gecko id, `webRequest` for the network log,
+MAIN+isolated content scripts for console capture). Temporary add-ons do not
+survive restarts; a persistent install needs a signed xpi (self-sign via AMO or
+unbranded/Developer Edition with `xpinstall.signatures.required=false`).
+
+Firefox has no `chrome.debugger`, so control runs on honest fallbacks:
+`tabs.captureTab` for screenshots, `scripting.executeScript` `world:'MAIN'` for
+`browser_evaluate` (subject to page CSP, unlike CDP), and **untrusted DOM
+events** for click/type/key/scroll — most handlers fire, but `isTrusted`
+checks and browser-level shortcuts (real Ctrl+A select-all, F5) do not.
+Console capture hooks `console.*` at `document_start`; messages logged before
+the hook are missed. The hook runs in the page's MAIN world, so any page script
+can postMessage fake entries into the relay - console entries are not proof the
+page produced them. Capture (console + network, both browsers) only records
+while a bridge secret is configured and the owner is not paused; pause means no
+new entries, matching Chrome's capture-while-attached model. Key events target the snapshot ref element in the MAIN
+world (legacy `keyCode`/`which` are shadowed on) because pages like google.com
+steal focus and read legacy key properties; even so, JS-driven UI state - an
+open autocomplete dropdown swallowing the first Enter - is real behavior, so
+agents should expect to retry keys like a human would. `npm run test:e2e:dom`
+runs the real-Chrome e2e against a build without the `debugger` permission, so
+every tool takes the Firefox DOM backend - same 51 checks, 51/51, also in CI.
 
 ## Test
 `npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,

@@ -57,6 +57,11 @@ jobs:
       - name: Real-Chrome e2e
         run: node test/e2e-chrome.mjs --evidence docs/proof
 
+      # Same harness against a debugger-less extension build: every tool takes
+      # the Firefox DOM backend path (untrusted events, webRequest, captureTab).
+      - name: DOM-backend e2e (Firefox path)
+        run: node test/e2e-dom.mjs --evidence docs/proof
+
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,0 +1,11 @@
+{"manifest_version":3,"name":"BrowserPod","version":"0.1.2",
+ "description":"Let your paired AI agent control this browser over MCP. Owner pairing, scopes, pause kill switch.",
+ "permissions":["tabs","scripting","cookies","downloads","storage","alarms","activeTab","webRequest"],
+ "host_permissions":["<all_urls>","http://127.0.0.1/*"],
+ "background":{"service_worker":"background.js","scripts":["background.js"]},
+ "browser_specific_settings":{"gecko":{"id":"browserpod@browserpod.local","strict_min_version":"128.0",
+  "data_collection_permissions":{"required":["none"]}}},
+ "content_scripts":[
+  {"matches":["<all_urls>"],"js":["console-hook.js"],"run_at":"document_start","world":"MAIN"},
+  {"matches":["<all_urls>"],"js":["console-relay.js"],"run_at":"document_start"}],
+ "action":{"default_popup":"popup.html","default_title":"BrowserPod"}}

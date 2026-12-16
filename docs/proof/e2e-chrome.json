@@ -1,16 +1,16 @@
 {
-  "at": "2026-12-15T04:22:29.461Z",
-  "chromeBin": "chrome",
-  "chromeVersion": "Google Chrome for Testing 159.0.8154.59",
+  "at": "2026-12-15T17:36:26.978Z",
+  "chromeBin": "google-chrome",
+  "chromeVersion": null,
   "headful": false,
-  "extensionId": "mnkbphjpaeakhjgppgmiemepdejjmbhl",
+  "extensionId": "dgmhahjiihijgajkifpcfogaddfeeind",
   "passed": 27,
   "total": 27,
   "results": [
     {
       "name": "extension service worker loads in real Chrome",
       "ok": true,
-      "detail": "chrome-extension://mnkbphjpaeakhjgppgmiemepdejjmbhl/background.js"
+      "detail": "chrome-extension://dgmhahjiihijgajkifpcfogaddfeeind/background.js"
     },
     {
       "name": "popup-equivalent storage save (companion+secret)",
@@ -45,12 +45,12 @@
     {
       "name": "browser_tabs",
       "ok": true,
-      "detail": "[{\"tabId\":1305733056,\"url\":\"about:blank\",\"title\":\"about:blank\",\"active\":true}]"
+      "detail": "[{\"tabId\":1901253712,\"url\":\"about:blank\",\"title\":\"about:blank\",\"active\":true}]"
     },
     {
       "name": "browser_navigate",
       "ok": true,
-      "detail": "{\"tabId\":1305733056,\"url\":\"http://127.0.0.1:42289/\",\"title\":\"BrowserPod E2E\"}"
+      "detail": "{\"tabId\":1901253712,\"url\":\"http://127.0.0.1:34633/\",\"title\":\"BrowserPod E2E\"}"
     },
     {
       "name": "browser_snapshot refs",
@@ -60,17 +60,17 @@
     {
       "name": "browser_screenshot PNG",
       "ok": true,
-      "detail": "11039 bytes 1100x600"
+      "detail": "11633 bytes 1100x657"
     },
     {
       "name": "browser_type (length only echoed)",
       "ok": true,
-      "detail": "{\"typedLength\":21,\"tabId\":1305733056}"
+      "detail": "{\"typedLength\":21,\"tabId\":1901253712}"
     },
     {
       "name": "browser_key Enter",
       "ok": true,
-      "detail": "{\"key\":\"Enter\",\"tabId\":1305733056}"
+      "detail": "{\"key\":\"Enter\",\"tabId\":1901253712}"
     },
     {
       "name": "browser_wait text entered",
@@ -80,7 +80,7 @@
     {
       "name": "browser_click ref",
       "ok": true,
-      "detail": "{\"clicked\":{\"x\":234.2734375,\"y\":90.375},\"tabId\":1305733056}"
+      "detail": "{\"clicked\":{\"x\":207.2734375,\"y\":90.375},\"tabId\":1901253712}"
     },
     {
       "name": "click handler + fetch ran",
@@ -90,17 +90,17 @@
     {
       "name": "browser_scroll",
       "ok": true,
-      "detail": "{\"dy\":1200,\"tabId\":1305733056}"
+      "detail": "{\"dy\":1200,\"tabId\":1901253712}"
     },
     {
       "name": "browser_console captures page logs",
       "ok": true,
-      "detail": "[{\"type\":\"log\",\"text\":\"e2e-page-loaded\",\"at\":1797308546044},{\"type\":\"log\",\"text\":\"go-clicked\",\"at\":1797308546187}]"
+      "detail": "[{\"type\":\"log\",\"text\":\"e2e-page-loaded\",\"at\":1797356183804},{\"type\":\"log\",\"text\":\"go-clicked\",\"at\":1797356183874}]"
     },
     {
       "name": "browser_network captures /api/ping 200",
       "ok": true,
-      "detail": "[{\"method\":\"GET\",\"url\":\"http://127.0.0.1:42289/api/ping\",\"status\":null,\"at\":1797308546188},{\"method\":\"\",\"url\":\"http://127.0.0.1:42289/api/ping\",\"status\":200,\"at\":1797308546219}]"
+      "detail": "[{\"method\":\"GET\",\"url\":\"http://127.0.0.1:34633/api/ping\",\"status\":null,\"at\":1797356183875},{\"method\":\"\",\"url\":\"http://127.0.0.1:34633/api/ping\",\"status\":200,\"at\":1797356183890}]"
     },
     {
       "name": "browser_evaluate gated scope_required",
@@ -110,7 +110,7 @@
     {
       "name": "typed text absent from activity log + state",
       "ok": true,
-      "detail": "activity: [{\"at\":\"2026-12-15T04:22:26.494Z\",\"tool\":\"browser_network\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\":\"2026-12-15T04:22:26.487Z\",\"tool\":\"browser_console\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\""
+      "detail": "activity: [{\"at\":\"2026-12-15T17:36:24.137Z\",\"tool\":\"browser_network\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\":\"2026-12-15T17:36:24.135Z\",\"tool\":\"browser_console\",\"scope\":\"browser:read\",\"outcome\":\"ok\"},{\"at\""
     },
     {
       "name": "popup Pause kill switch",
