@@ -5,7 +5,7 @@ import http from 'node:http'; import https from 'node:https';
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-export const TOOLS = [
+const _tab={type:'number'}; const _url={type:'string',format:'uri'}; const _ref={type:'string'}; export const TOOL_SCHEMAS={  browser_status:{type:'object',properties:{},additionalProperties:true},  browser_tabs:{type:'object',properties:{},additionalProperties:true},  browser_snapshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_screenshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_console:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_network:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_downloads:{type:'object',properties:{},additionalProperties:true},  browser_cookies:{type:'object',properties:{url:_url},required:['url'],additionalProperties:true},  browser_navigate:{type:'object',properties:{tabId:_tab,url:_url},required:['url'],additionalProperties:true},  browser_tab_new:{type:'object',properties:{url:_url},additionalProperties:true},  browser_tab_close:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_tab_focus:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_click:{type:'object',properties:{tabId:_tab,ref:_ref,x:{type:'number'},y:{type:'number'}},additionalProperties:true},  browser_type:{type:'object',properties:{tabId:_tab,ref:_ref,text:{type:'string'},submit:{type:'boolean'}},required:['text'],additionalProperties:true},  browser_key:{type:'object',properties:{tabId:_tab,key:{type:'string'}},required:['key'],additionalProperties:true},  browser_scroll:{type:'object',properties:{tabId:_tab,ref:_ref,dy:{type:'number'}},additionalProperties:true},  browser_wait:{type:'object',properties:{tabId:_tab,ms:{type:'number'},text:{type:'string'}},additionalProperties:true},  browser_evaluate:{type:'object',properties:{tabId:_tab,script:{type:'string'}},required:['script'],additionalProperties:true}, }; export const TOOLS = [
  ['browser_status','browser:read','Extension connected?, paused?, tab count, recent activity (typed text never recorded)'],
  ['browser_tabs','browser:read','List tabs {tabId,url,title,active}'],
  ['browser_snapshot','browser:read','Accessibility/DOM snapshot of interactive elements with refs (Playwright-MCP style)'],
@@ -25,9 +25,7 @@ export const TOOLS = [
  ['browser_wait','browser:read','Wait ms or until text appears'],
  ['browser_evaluate','browser:evaluate','Run JS in page main world. Gated scope, off unless paired with it.'],
 ].map(([name,scope,description])=>({name,scope,description,
-  inputSchema:{type:'object',properties:{tabId:{type:'number'},url:{type:'string'},ref:{type:'string'},
-    x:{type:'number'},y:{type:'number'},text:{type:'string'},key:{type:'string'},dy:{type:'number'},
-    ms:{type:'number'},script:{type:'string'},submit:{type:'boolean'}},additionalProperties:true},
+  inputSchema:TOOL_SCHEMAS[name],
   annotations:{readOnlyHint:scope==='browser:read',destructiveHint:scope!=='browser:read',openWorldHint:true}}));
 
 const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
