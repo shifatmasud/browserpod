@@ -25,7 +25,7 @@ test('stdio: initialize, tools/list schemas, ping, honest no-extension error', a
     }
     assert.deepEqual(list.result.tools.find(t => t.name === 'browser_navigate').inputSchema.required, ['url']);
     assert.deepEqual((await call(3, 'ping')).result, {});
-    const status = await call(4, 'tools/call', { name: 'browser_status', arguments: {} });
-    assert.match(status.result.content[0].text, /extension not connected/);
+    const status = await call(4, 'tools/call', { name: 'browser_tabs', arguments: {} });
+    assert.match(status.result.content[0].text, /extension_offline/);
   } finally { child.stdin.end(); child.kill(); }
 });
