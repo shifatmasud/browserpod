@@ -1,5 +1,7 @@
 # BrowserPod — your real Chrome, driven by your paired AI agent over MCP
 
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/shifatmasud/browserpod)
+
 **Purpose:** Most people do not run a flagship agent cloud. They run one real Chrome,
 logged into their real life, on a modest machine. BrowserPod lets an AI agent they
 paired — and can pause or revoke in one click — control that browser fully over an
