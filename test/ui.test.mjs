@@ -1,8 +1,8 @@
-import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs';
+import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createServer } from '../companion/server.mjs';
 
 test('bridge status: owner-only, clients/scopes/activity, no typed text or secrets', async () => {
-  const app = createServer({ stateDir: fs.mkdtempSync('/tmp/bp-ui-'), bridgeSecret: 'test-bridge' });
+  const app = createServer({ stateDir: fs.mkdtempSync(path.join(os.tmpdir(), 'bp-ui-')), bridgeSecret: 'test-bridge' });
   const addr = await app.listen(0); const base = `http://127.0.0.1:${addr.port}`;
   try {
     assert.equal((await fetch(base + '/bridge/status')).status, 401);
