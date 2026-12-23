@@ -129,7 +129,7 @@ export default function PodShell(props: PodShellProps) {
               </div>
               {body(props.pauseBody)}
             </div>
-            <div style={{ flex: 'none' }}><Button variant="primary" size="L" label={paused ? 'Resume' : 'Pause'} onClick={props.onPauseToggle} /></div>
+            <div style={{ flex: 'none' }}><Button id="pause" variant="primary" size="L" label={paused ? 'Resume' : 'Pause'} onClick={props.onPauseToggle} /></div>
           </section>
 
           {props.alert && <section style={banner('warning')} aria-label="Needs attention">
