@@ -125,6 +125,7 @@ export function createServer(opts={}){
     if(u.pathname.startsWith('/bridge/')){
       if(req.headers['x-browserpod-bridge']!==bridgeSecret)return send(res,401,{error:'bridge_auth'});
       extOnline=Date.now();
+    if(u.pathname==='/bridge/pairing/rotate'&&req.method==='POST'){pairingCode=String(crypto.randomInt(100000,1000000));pairFails=0;console.log('[browserpod] pairing code rotated by owner; new code:',pairingCode);return send(res,200,{pairing_code:pairingCode});}
       if(u.pathname==='/bridge/poll'){let cmd=queue.shift();
         while(cmd&&!pending.has(cmd.id))cmd=queue.shift(); // drop commands that already timed out
         if(cmd)return send(res,200,cmd);
@@ -144,7 +145,7 @@ export function createServer(opts={}){
         return send(res,202);}
       if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
 if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, no typed text
-        return send(res,200,{version:'0.1.0',paused:s.paused,extensionOnline:Date.now()-extOnline<35000,
+        return send(res,200,{version:'0.1.0',pairing_code:pairingCode,paused:s.paused,extensionOnline:Date.now()-extOnline<35000,
           clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),
           activity:s.activity.slice(0,20).map(a=>({at:a.at,tool:a.tool,scope:a.scope,outcome:a.outcome,
             ...(a.textLength!==undefined?{textLength:a.textLength}:{})})),
