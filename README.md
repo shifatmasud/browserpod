@@ -115,6 +115,10 @@ harness uses CDP `Extensions.loadUnpacked` with `--enable-unsafe-extension-debug
 
 MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUDY.md) · Security: [SECURITY.md](SECURITY.md)
 
+## Pod UI and icons
+
+Popup and options pages are built from ui/ (npm --prefix ui ci, then npm run build:ui); built assets land in extension/assets/. Icon sources and exports live in icons/.
+
 ## Proof log
 
 - 2026-12-15 **Real-Chrome e2e, 27/27 checks passed** in Google Chrome for

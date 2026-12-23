@@ -1,6 +1,40 @@
-{"manifest_version":3,"name":"BrowserPod","version":"0.1.0",
- "description":"Let your paired AI agent control this browser over MCP. Owner pairing, scopes, pause kill switch.",
- "permissions":["tabs","scripting","debugger","cookies","downloads","storage","alarms","activeTab"],
- "host_permissions":["<all_urls>","http://127.0.0.1/*"],
- "background":{"service_worker":"background.js"},
- "action":{"default_popup":"popup.html","default_title":"BrowserPod"}}
+{
+  "manifest_version": 3,
+  "name": "BrowserPod",
+  "version": "0.1.0",
+  "description": "Let your paired AI agent control this browser over MCP. Owner pairing, scopes, pause kill switch.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "debugger",
+    "cookies",
+    "downloads",
+    "storage",
+    "alarms",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "http://127.0.0.1/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "BrowserPod",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "options_page": "options.html"
+}

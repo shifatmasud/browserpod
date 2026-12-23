@@ -26,7 +26,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
 for (const f of fs.readdirSync(src))
   if (f !== 'manifest.json' && f !== 'manifest.firefox.json')
-    fs.copyFileSync(path.join(src, f), path.join(dir, f));
+    fs.cpSync(path.join(src, f), path.join(dir, f), {recursive:true});
 fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m, null, 1));
 console.log('DOM-backend extension build:', dir);
 

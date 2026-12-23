@@ -36,7 +36,7 @@ async function cdp(tabId,method,params={}){
 }
 if(hasCdp){
   B.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
-  B.debugger.onEvent.addListener((src,method,p)=>{
+  B.debugger.onEvent.addListener(async(src,method,p)=>{await refreshCapture();
     if(!captureEnabled)return;
     if(method==='Runtime.consoleAPICalled')push(consoleLog,src.tabId,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
     if(method==='Log.entryAdded')push(consoleLog,src.tabId,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
@@ -59,24 +59,24 @@ if(hasCdp){
   });
 }else{
   // Firefox: console arrives via console-hook.js (MAIN world) -> console-relay.js
-  B.runtime.onMessage.addListener((m,sender)=>{
+  B.runtime.onMessage.addListener(async(m,sender)=>{await refreshCapture();
     if(m?.__bpConsole&&sender.tab&&captureEnabled)push(consoleLog,sender.tab.id,{type:m.type,text:m.text,at:m.at});});
   if(B.webRequest){
     const filter={urls:['<all_urls>']};
     const reqsFor=tabId=>{let reqs=networkRequests.get(tabId);if(!reqs){reqs=new Map();networkRequests.set(tabId,reqs)}return reqs;};
-    B.webRequest.onBeforeRequest.addListener(d=>{ if(d.tabId<0||!captureEnabled)return;
+    B.webRequest.onBeforeRequest.addListener(async d=>{await refreshCapture(); if(d.tabId<0||!captureEnabled)return;
       const entry={method:d.method,url:d.url,status:null,at:Date.now()};
       push(networkLog,d.tabId,entry);
       const reqs=reqsFor(d.tabId);reqs.set(d.requestId,entry);
       if(reqs.size>200)reqs.delete(reqs.keys().next().value);},filter);
-    B.webRequest.onBeforeRedirect.addListener(d=>{ if(d.tabId<0||!captureEnabled)return;
+    B.webRequest.onBeforeRedirect.addListener(async d=>{await refreshCapture(); if(d.tabId<0||!captureEnabled)return;
       const entry=reqsFor(d.tabId).get(d.requestId); // stays tracked; the follow-up request reuses the id
       if(entry){entry.status=d.statusCode;entry.at=Date.now()}},filter);
-    B.webRequest.onCompleted.addListener(d=>{ if(d.tabId<0||!captureEnabled)return;
+    B.webRequest.onCompleted.addListener(async d=>{await refreshCapture(); if(d.tabId<0||!captureEnabled)return;
       const reqs=reqsFor(d.tabId),entry=reqs.get(d.requestId);
       if(entry){entry.status=d.statusCode;entry.at=Date.now();reqs.delete(d.requestId)}
       else push(networkLog,d.tabId,{method:d.method,url:d.url,status:d.statusCode,at:Date.now()});},filter);
-    B.webRequest.onErrorOccurred.addListener(d=>{ if(d.tabId<0||!captureEnabled)return;
+    B.webRequest.onErrorOccurred.addListener(async d=>{await refreshCapture(); if(d.tabId<0||!captureEnabled)return;
       const reqs=reqsFor(d.tabId),entry=reqs.get(d.requestId);
       if(entry){entry.status=-1;entry.error=String(d.error||'failed').slice(0,120);entry.at=Date.now();reqs.delete(d.requestId)}},filter);
   }
