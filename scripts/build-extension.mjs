@@ -15,7 +15,7 @@ const copy=(dir,manifest)=>{ fs.rmSync(dir,{recursive:true,force:true}); fs.mkdi
     if(f==='manifest.firefox.json'||f===manifest)continue;
     if(manifest==='manifest.firefox.json'&&f==='manifest.json')continue;
     if(manifest==='manifest.json'&&firefoxOnly.has(f))continue;
-    fs.copyFileSync(path.join(src,f),path.join(dir,f));
+    fs.cpSync(path.join(src,f),path.join(dir,f),{recursive:true});
   }
   fs.copyFileSync(path.join(src,manifest),path.join(dir,'manifest.json')); };
 
