@@ -143,8 +143,14 @@ export function createServer(opts={}){
         const p=b&&pending.get(b.id); if(p){pending.delete(b.id); b.error?p.reject(new Error(b.error)):p.resolve(b.result);}
         return send(res,202);}
       if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
+if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, no typed text
+        return send(res,200,{version:'0.1.0',paused:s.paused,extensionOnline:Date.now()-extOnline<35000,
+          clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),
+          activity:s.activity.slice(0,20).map(a=>({at:a.at,tool:a.tool,scope:a.scope,outcome:a.outcome,
+            ...(a.textLength!==undefined?{textLength:a.textLength}:{})})),
+          sentry:{configured:!!process.env.SENTRY_DSN}});}
     }
-    if(u.pathname==='/mcp'){
+if(u.pathname==='/mcp'){
       if(req.method==='GET')return send(res,405,{error:'no server-initiated stream; POST JSON-RPC'});
       const client=auth(req); if(!client)return send(res,401,{error:'unauthorized: pair first (POST /pair with owner code)'},
         {'WWW-Authenticate':'Bearer resource_metadata="/.well-known/oauth-protected-resource"'});
@@ -153,7 +159,7 @@ export function createServer(opts={}){
     }
     if(u.pathname==='/admin/revoke'&&req.method==='POST'){ // localhost-only owner action via bridge secret
       if(req.headers['x-browserpod-bridge']!==bridgeSecret)return send(res,401,{error:'bridge_auth'});
-      const b=await body(req); s.clients=b?.all?[]:s.clients.filter(c=>c.name!==b?.name); save();
+      const b=await body(req); s.clients=b?.all?[]:s.clients.filter(c=>b?.id?c.id!==b.id:c.name!==b?.name); save();
       return send(res,200,{clients:s.clients.length});}
     return send(res,404,{error:'not found'});
   };
