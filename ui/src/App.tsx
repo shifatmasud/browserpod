@@ -51,7 +51,7 @@ export default function App() {
       const r = await fetch(c.companion.replace(/\/$/, '') + '/bridge/status', { headers: { 'x-browserpod-bridge': c.secret } });
       if (!r.ok) throw new Error(r.status === 401 ? 'Bridge secret does not match the companion.' : 'Companion answered ' + r.status);
       const st = await r.json(); setStatus(st);
-      if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
+      if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); }
     } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? 'Companion is offline. Start it, then refresh.' : e.message); }
   }, [cfg]);
 
