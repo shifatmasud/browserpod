@@ -118,7 +118,7 @@ export default function PodShell(props: PodShellProps) {
           </div>
         </header>
 
-        {props.notice && <div role="status" style={{ ...card, padding: S.L, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</div>}
+        {props.notice && <div id="msg" role="status" style={{ ...card, padding: S.L, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</div>}
 
         {page === 'home' && <>
           <section style={banner(paused ? 'warning' : 'success')} aria-label="Status">
