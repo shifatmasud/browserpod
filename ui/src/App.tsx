@@ -2,24 +2,25 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Button from './components/core/Button';
 import Input from './components/core/Input';
 import PodShell from './PodShell';
-import podIcon from './assets/pod-icon.png';
+import podIconDark from './assets/pod-icon-dark.png';
+import podIconLight from './assets/pod-icon-light.png';
 import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, shadeTokens, type ShadeResolvedTheme } from './theme';
 
 type Client = { id: string; name: string; scopes: string[] };
 type Activity = { at: string; tool: string; scope: string; outcome: string; textLength?: number };
-type Status = { version: string; paused: boolean; extensionOnline: boolean; clients: Client[]; activity: Activity[]; sentry: { configured: boolean } };
+type Status = { version: string; paused: boolean; extensionOnline: boolean; pairing_code?: string; clients: Client[]; activity: Activity[]; sentry: { configured: boolean } };
 const params = new URLSearchParams(location.search);
 const isOptions = location.pathname.includes('options') || params.get('mode') === 'options';
 const mock = params.get('mock');
 const chromeApi = (globalThis as any).chrome?.storage?.local;
 
 const MOCK: Record<string, Status> = {
-  connected: { version: '0.1.0', paused: false, extensionOnline: true, sentry: { configured: false },
+  connected: { version: '0.1.0', paused: false, extensionOnline: true, pairing_code: '482913', sentry: { configured: false },
     clients: [{ id: '1', name: 'Starfall', scopes: ['browser:read', 'browser:control'] }, { id: '2', name: 'Muse', scopes: ['browser:read'] }],
     activity: [{ at: new Date().toISOString(), tool: 'browser_snapshot', scope: 'browser:read', outcome: 'ok' },
       { at: new Date(Date.now() - 60000).toISOString(), tool: 'browser_type', scope: 'browser:control', outcome: 'ok', textLength: 12 },
       { at: new Date(Date.now() - 120000).toISOString(), tool: 'browser_click', scope: 'browser:control', outcome: 'error' }] },
-  paused: { version: '0.1.0', paused: true, extensionOnline: true, sentry: { configured: true },
+  paused: { version: '0.1.0', paused: true, extensionOnline: true, pairing_code: '482913', sentry: { configured: true },
     clients: [{ id: '1', name: 'Starfall', scopes: ['browser:read', 'browser:control', 'browser:evaluate'] }], activity: [] },
   empty: { version: '0.1.0', paused: false, extensionOnline: false, sentry: { configured: false }, clients: [], activity: [] },
 };
@@ -51,7 +52,7 @@ export default function App() {
       const r = await fetch(c.companion.replace(/\/$/, '') + '/bridge/status', { headers: { 'x-browserpod-bridge': c.secret } });
       if (!r.ok) throw new Error(r.status === 401 ? 'Bridge secret does not match the companion.' : 'Companion answered ' + r.status);
       const st = await r.json(); setStatus(st);
-      if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); }
+      if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
     } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? 'Companion is offline. Start it, then refresh.' : e.message); }
   }, [cfg]);
 
@@ -78,6 +79,16 @@ export default function App() {
       headers: { 'x-browserpod-bridge': cfg.secret, 'Content-Type': 'application/json' }, body: JSON.stringify(id ? { id } : { all: true }) }).catch(() => {});
     refresh();
   };
+  const newPairingCode = async () => {
+    if (mock) { if (status) setStatus({ ...status, pairing_code: String(Math.floor(100000 + Math.random() * 900000)) }); setNotice('New pairing code ready.'); return; }
+    try {
+      const r = await fetch(cfg.companion.replace(/\/$/, '') + '/bridge/pairing/rotate', { method: 'POST', headers: { 'x-browserpod-bridge': cfg.secret } });
+      if (!r.ok) throw new Error('Companion answered ' + r.status);
+      const j = await r.json();
+      if (status) setStatus({ ...status, pairing_code: j.pairing_code });
+      setNotice('New pairing code ready.');
+    } catch { setNotice('Companion is offline. Start it, then try again.'); }
+  };
   const checkUpdate = async () => {
     setNotice('Checking for updates…');
     try { const r = await fetch('https://api.github.com/repos/shifatmasud/browserpod/releases/latest');
@@ -97,16 +108,16 @@ export default function App() {
 
   return <PodShell
     name="BrowserPod"
-    icon={<img src={podIcon} alt="" width={28} height={28} style={{borderRadius:7,display:'block'}} />}
+    icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={28} height={28} style={{borderRadius:7,display:'block'}} />}
     mode={mode} onToggleMode={() => { const m = mode === 'dark' ? 'light' : 'dark'; setMode(m); saveCfg({ theme: m }); }}
     page={page} onPage={setPage} paused={paused} notice={notice} maxWidth={isOptions ? 960 : 720}
     pauseBody={paused ? 'Remote access and webhooks are off until you resume.' : online ? 'Remote access and webhooks are on. Agents can use this browser within granted scopes.' : 'Companion or extension is offline. Start the companion and keep this browser open.'}
     onPauseToggle={() => setPaused(!paused)}
     alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: () => { refresh(); setNotice('Checked again. Keep this browser open with the extension enabled.'); } } : undefined}
-    pairingCode="••• •••"
-    pairingHelper="Enter the pairing code shown in the companion console when connecting a new client. Scopes browser:read, browser:control, browser:evaluate and browser:cookies are granted only when you pair with them."
-    codeCopied={copied === 'code'} onCopyCode={() => setNotice('The pairing code is shown in the companion console.')}
-    newCodeLabel="New" onNewCode={() => { refresh(); setNotice('Ask the companion console for a new pairing code.'); }}
+    pairingCode={status?.pairing_code ? status.pairing_code.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
+    pairingHelper="Enter this code on the browser consent page when connecting a new client."
+    codeCopied={copied === 'code'} onCopyCode={() => status?.pairing_code && copy('code', status.pairing_code)}
+    onNewCode={newPairingCode}
     mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => copy('url', mcpUrl)}
     onShareUrl={async () => { try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
     clients={(status?.clients ?? []).map(c => ({ id: c.id, name: c.name, meta: `Paired · ${c.scopes.join(' · ')}` }))}

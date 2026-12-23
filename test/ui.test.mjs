@@ -1,8 +1,8 @@
-import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs'; import os from 'node:os';
+import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs';
 import { createServer } from '../companion/server.mjs';
 
 test('bridge status: owner-only, clients/scopes/activity, no typed text or secrets', async () => {
-  const app = createServer({ stateDir: fs.mkdtempSync(os.tmpdir()+'/bp-ui-'), bridgeSecret: 'test-bridge' });
+  const app = createServer({ stateDir: fs.mkdtempSync('/tmp/bp-ui-'), bridgeSecret: 'test-bridge' });
   const addr = await app.listen(0); const base = `http://127.0.0.1:${addr.port}`;
   try {
     assert.equal((await fetch(base + '/bridge/status')).status, 401);
@@ -13,6 +13,12 @@ test('bridge status: owner-only, clients/scopes/activity, no typed text or secre
     assert.equal(st.clients.length, 1); assert.deepEqual(st.clients[0].scopes, ['browser:read', 'browser:control']);
     assert.ok(st.clients[0].id); assert.equal(st.sentry.configured, false);
     assert.ok(!JSON.stringify(st).includes(pair.token) && !JSON.stringify(st).includes('tokenHash'));
+    // pairing card parity with DroidPod: owner UI gets the real code, New rotates it
+    assert.match(st.pairing_code, /^\d{6}$/);
+    assert.equal((await fetch(base + '/bridge/pairing/rotate', { method: 'POST' })).status, 401);
+    const rot = await (await fetch(base + '/bridge/pairing/rotate', { method: 'POST',
+      headers: { 'x-browserpod-bridge': 'test-bridge' } })).json();
+    assert.match(rot.pairing_code, /^\d{6}$/); assert.equal(rot.pairing_code, app.pairingCode());
     // revoke by id (UI), then activity never carries typed text
     const rv = await (await fetch(base + '/admin/revoke', { method: 'POST',
       headers: { 'x-browserpod-bridge': 'test-bridge', 'Content-Type': 'application/json' },
