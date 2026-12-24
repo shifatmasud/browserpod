@@ -40,6 +40,8 @@ const RULES = [
     msg: 'hardcoded CSS spacing/size — use var(--shade-*) tokens' },
   { id: 'proximity-divider', re: /margin:\s*`\$\{S\.(?:XL|2XL|3XL)\}px 0`/,
     msg: 'proximity inversion — in-card divider side margin must stay <= Space.L (group), under the Space.XL between-card gap; use the prox ladder' },
+  { id: 'proximity-gap', re: /\bgap:\s*S\.(?:XL|2XL|3XL)\b/,
+    msg: 'proximity inversion — in-card/header gap must stay <= Space.L (group), under the Space.XL between-card gap (DroidPod exact)' },
   { id: 'tap-highlight', re: /(?:-webkit-tap-highlight-color|WebkitTapHighlightColor)\s*:(?!\s*['"]?transparent\b)/,
     msg: 'tap highlight must be transparent (no tap color)' },
 ];
@@ -125,10 +127,11 @@ function selfTest() {
     `export const Bad = () => <button style={{ color: '#ff0000', padding: 13, border: '1px solid red', WebkitTapHighlightColor: 'rgba(0,0,0,.2)' }}>x</button>;`,
     `export const Bad2 = () => <div style={{ marginTop: '17px', borderTop: '2px solid blue' }} />;`,
     'export const Bad3 = () => <div style={{ height: 0, margin: `${S.XL}px 0` }} />;',
+    'export const Bad4 = () => <div style={{ display: "flex", gap: S.XL }} />;',
   ].join('\n');
   const found = lintSource('ui/src/SeededViolation.tsx', seeded);
   const ids = new Set(found.map(v => v.match(/\[([^\]]+)\]/)[1]));
-  const need = ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight', 'proximity-divider'];
+  const need = ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight', 'proximity-divider', 'proximity-gap'];
   const missing = need.filter(n => !ids.has(n));
   const clean = lintSource('ui/src/Clean.tsx',
     `export const Ok = () => <Button label="x" style={{ padding: S.L, margin: 0, border: 'none' }} />;`);

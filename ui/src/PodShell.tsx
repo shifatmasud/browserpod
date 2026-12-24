@@ -118,7 +118,7 @@ export default function PodShell(props: PodShellProps) {
       style={{ height: 'auto', padding: `${S.S}px ${S.XS}px`, margin: `-${S.S}px 0`, color, fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight, whiteSpace: 'nowrap' }} />
   );
   const toggleRow = (r: PodToggleRow) => (
-    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: S.XL }}>
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: S.L }}>
       <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>{r.label}</div>{r.body ? body(r.body) : null}</div>
       <div style={{ flex: 'none', height: T.Title.S.lineHeight, display: 'flex', alignItems: 'center' }}><Toggle ariaLabel={r.label} isOn={r.on} onToggle={r.onToggle} /></div>
     </div>
@@ -134,31 +134,31 @@ export default function PodShell(props: PodShellProps) {
     : <Circle size={S.XL + S.XS} weight="bold" color={i === currentStep ? p.Success.Content[1] : p.Base.Content[2]} />;
 
   return (
-    <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: S.L, boxSizing: 'border-box' }}>
+    <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: `${S.L}px ${S.L}px ${S.XL}px`, boxSizing: 'border-box' }}>
       <div style={{ maxWidth: props.maxWidth ?? (S['14XL'] + S['13XL'] + S['3XL']), width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: prox.card, boxSizing: 'border-box' }}>
-        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.S, padding: `${S.S}px 0` }}>
+        <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.S }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: S.S, minWidth: 0 }}>
             <div style={{ flex: 'none', display: 'flex' }}>{props.icon}</div>
             <h1 style={{ margin: 0, fontSize: T.Title.M.fontSize, lineHeight: T.Title.M.lineHeight, fontWeight: T.Title.M.fontWeight, whiteSpace: 'nowrap' }}>{props.name}</h1>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: S.S }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
             <div style={{ flex: 'none' }}><Button variant="secondary" size="M" style={{ width: S['3XL'], height: S['3XL'], flex: 'none' }} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               icon={mode === 'dark' ? <Sun size={S.L + S.XS} weight="bold" /> : <Moon size={S.L + S.XS} weight="bold" />} onClick={props.onToggleMode} /></div>
-            <div style={{ width: `min(${S['9XL'] + S['5XL']}px, calc(100vw - ${S['9XL'] + S['5XL'] + S['3XL'] + S.XL + S.L + S.XS}px))`, flex: 'none' }}>
+            <div style={{ width: `min(${S['9XL'] + S['5XL']}px, calc(100vw - ${S['9XL'] + S['5XL'] + S['3XL'] + S.XL + S.L + S.S}px))`, flex: 'none' }}>
               <SegmentedTab ariaLabel={`${props.name} pages`} layoutId="pod-pages" activeTab={page} onTabClick={props.onPage}
                 tabs={[{ id: 'home', title: 'Home' }, { id: 'settings', title: 'Settings' }]} />
             </div>
           </div>
         </header>
 
-        {props.notice && <div id="msg" role="status" style={{ ...card, padding: S.L, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</div>}
+        {props.notice && <div id="msg" role="status" style={{ ...card, padding: `${S.L}px ${S.XL}px`, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</div>}
 
         {page === 'home' && <>
           {setupPending && props.setup && <>
           <section style={card} aria-label="Finish setup">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.L }}>{title('Finish setup')}{label(`${props.setup.steps.filter(c=>c.ok).length} of ${props.setup.steps.length} ready`)}</div>
             {body(props.setup.subtitle)}
-            {props.setup.alert && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
+            {props.setup.alert && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
               <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.alert.title}</div>
               {body(props.setup.alert.body)}
               <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.alert.actionLabel} onClick={props.setup.alert.onAction} /></div>
@@ -206,18 +206,18 @@ export default function PodShell(props: PodShellProps) {
           <section style={card} aria-label="Pairing">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
               {label('Pairing code')}
-              <div style={{ display: 'flex', gap: S.XL }}>
+              <div style={{ display: 'flex', gap: S.L }}>
                 {textLink(props.codeCopied ? 'Copied' : 'Copy', props.onCopyCode)}
                 {textLink(props.newCodeLabel ?? 'New', props.onNewCode)}
               </div>
             </div>
-            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${prox.label}px 0 0` }}>{props.pairingCode}</div>
+            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${S.M}px 0 0` }}>{props.pairingCode}</div>
             {body(props.pairingHelper)}
             {props.codeExtra}
             {divider}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
               {label('MCP URL')}
-              <div style={{ display: 'flex', gap: S.XL }}>
+              <div style={{ display: 'flex', gap: S.L }}>
                 {textLink(props.urlCopied ? 'Copied' : 'Copy', props.onCopyUrl)}
                 {textLink('Share', props.onShareUrl)}
               </div>
@@ -256,7 +256,7 @@ export default function PodShell(props: PodShellProps) {
             {divider}
             {toggleRow(props.keepScreen)}
             {divider}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: S.L }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: S.M }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>{props.screenshots.label}</div>
                 {body(props.screenshots.body)}
@@ -274,7 +274,7 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ marginTop: S.L }}>
               <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
-            <div>{body(props.network.helper)}</div>
+            <div style={{ marginTop: S.XS }}>{body(props.network.helper)}</div>
             {props.settingsExtra}
             {divider}
             {fieldLabel(props.network.hostnameLabel, 0)}
@@ -322,10 +322,10 @@ export default function PodShell(props: PodShellProps) {
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
             {fieldLabel('Safety key (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Optional" onChange={e => props.webhook.onSecret(e.target.value)} />
-            {body('Your link can use this key to check an alert really came from BrowserPod.')}
+            <div style={{ marginTop: S.XS }}>{body('Your link can use this key to check an alert really came from BrowserPod.')}</div>
             {fieldLabel('Site filter (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder="web.whatsapp.com, mail.google.com" onChange={e => props.webhook.onApps(e.target.value)} />
-            {body('Leave blank to send alerts for every allowed site.')}
+            <div style={{ marginTop: S.XS }}>{body('Leave blank to send alerts for every allowed site.')}</div>
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
               <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></div>
