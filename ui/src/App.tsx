@@ -264,37 +264,37 @@ export default function App() {
     ]}
     settingsExtra={
       <div aria-label="Setup instructions">
-        <h2 style={{ margin: `${S.XL}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Setup</h2>
+        <h2 style={{ margin: `${S.L}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Setup</h2>
         {isCompanion ? <>
-          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Start the local app on this computer.</p>
-          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste its link and key below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
-          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Start the local app on this computer.</p>
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste its link and key below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
           <div style={{ marginTop: S.L }}>
             <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
               onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
           </div>
         </> : <>
-          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Add your free relay. It runs on your own Cloudflare account.</p>
-          <div style={{ marginTop: S.L, display: 'flex', gap: S.S, flexWrap: 'wrap' }}>
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Add your free relay. It runs on your own Cloudflare account.</p>
+          <div style={{ marginTop: S.S, display: 'flex', gap: S.M, flexWrap: 'wrap' }}>
             <Button variant="primary" size="L" label="Add free relay (one tap)"
               onClick={() => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank')} />
             <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
               onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
           </div>
           <p style={{ margin: `${S.L}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste the relay link Cloudflare gives you below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
-          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
         </>}
       </div>
     }
     settingsExtraAfter={isCompanion ? (
       <div aria-label="Local app key">
-        <div style={{ margin: `${S.XL}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
+        <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
         <Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
           onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
-        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on this computer.</p>
+        <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on this computer.</p>
       </div>
     ) : (
-      <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here, so your relay knows this browser is yours. There is nothing else to copy.</p>
+      <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here, so your relay knows this browser is yours. There is nothing else to copy.</p>
     )}
   />;
 }

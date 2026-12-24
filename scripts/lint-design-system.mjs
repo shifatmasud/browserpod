@@ -110,8 +110,10 @@ export function lintRepo(base = root) {
   const shell = fs.readFileSync(path.join(base, 'ui/src/PodShell.tsx'), 'utf8');
   if (!/const prox = \{ pair: S\.XS, label: S\.S, group: S\.L, card: S\.XL \}/.test(shell))
     violations.push('ui/src/PodShell.tsx [proximity-ladder] prox ladder must be pair:S.XS label:S.S group:S.L card:S.XL');
-  if (!/margin: `\$\{prox\.group\}px 0 \$\{prox\.label\}px`/.test(shell))
-    violations.push('ui/src/PodShell.tsx [proximity-divider] divider margin must reuse prox.group above + prox.label below (overline hug)');
+  if (!/margin: `\$\{prox\.group\}px 0`/.test(shell))
+    violations.push('ui/src/PodShell.tsx [proximity-divider] divider margin must reuse prox.group both sides (DroidPod/WinPod exact)');
+  if (!/fieldLabel = \(s: string, top: number = prox\.group\)/.test(shell))
+    violations.push('ui/src/PodShell.tsx [proximity-field-label] field label top must reuse prox.group (DroidPod/WinPod exact, never prox.card inside a card)');
   if (!/gap: prox\.card/.test(shell))
     violations.push('ui/src/PodShell.tsx [proximity-card-gap] page grid gap must reuse prox.card (between cards > in-card divider side)');
   return violations;

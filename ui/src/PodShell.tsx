@@ -101,18 +101,16 @@ export default function PodShell(props: PodShellProps) {
     ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], diffusedBorderStrongOpacity)),
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L,
   });
-  /* Proximity ladder (Gestalt, token-only reuse): an overline label
-     hugs what is below it (label S) and stands far from what is above
-     (card XL, 3x) so each field reads as one group. Divider: group L
-     above the line, label S below it — the line closes the group above
-     and the next overline hugs its field. Pair XS title->body, card XL
-     between cards. One owner per gap, never double-counted. */
+  /* DroidPod/WinPod exact ladder: pair XS title->body, label S
+     overline->field, group L inside a card (field stack + divider
+     both sides), card XL only between cards. In-card gaps must stay
+     under the between-card gap or grouping inverts. */
   const prox = { pair: S.XS, label: S.S, group: S.L, card: S.XL };
   const title = (s: string) => <h2 style={{ margin: 0, color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{s}</h2>;
   const body = (s: string) => <p style={{ margin: `${prox.pair}px 0 0`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{s}</p>;
   const label = (s: string) => <span style={{ color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight, letterSpacing: T.Label.L.letterSpacing }}>{s}</span>;
-  const fieldLabel = (s: string, top: number = prox.card) => <div style={{ margin: `${top}px 0 ${prox.label}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>{s}</div>;
-  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${prox.group}px 0 ${prox.label}px`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
+  const fieldLabel = (s: string, top: number = prox.group) => <div style={{ margin: `${top}px 0 ${prox.label}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>{s}</div>;
+  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${prox.group}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
   // Text actions reuse the exact Shade-DS Button (tertiary), never a
   // raw <button>: same StateLayer hover (Time.3x), no tap highlight.
   const textLink = (text: string, onClick: () => void, color: string = p.Focus.Content[1]) => (
@@ -324,10 +322,10 @@ export default function PodShell(props: PodShellProps) {
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
             {fieldLabel('Safety key (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Optional" onChange={e => props.webhook.onSecret(e.target.value)} />
-            <div style={{ marginTop: S.S }}>{body('Your link can use this key to check an alert really came from BrowserPod.')}</div>
+            {body('Your link can use this key to check an alert really came from BrowserPod.')}
             {fieldLabel('Site filter (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder="web.whatsapp.com, mail.google.com" onChange={e => props.webhook.onApps(e.target.value)} />
-            <div style={{ marginTop: S.S }}>{body('Leave blank to send alerts for every allowed site.')}</div>
+            {body('Leave blank to send alerts for every allowed site.')}
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
               <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></div>
