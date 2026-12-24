@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Button from './components/core/Button';
 import Input from './components/core/Input';
-import PodShell from './PodShell';
+import PodShell, { agentSetupPrompt, agentFirstPrompt, agentPromptHint } from './PodShell';
 import podIconDark from './assets/pod-icon-dark.png';
 import podIconLight from './assets/pod-icon-light.png';
 import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
@@ -192,6 +192,14 @@ export default function App() {
     onNewCode={newPairingCode}
     mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => copy('url', mcpUrl)}
     onShareUrl={async () => { try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
+    agentPrompt={{
+      hint: agentPromptHint((status?.clients.length ?? 0) > 0, false),
+      label: (status?.clients.length ?? 0) > 0 ? 'Copy first prompt' : 'Copy setup prompt',
+      copied: copied === 'prompt',
+      onCopy: () => copy('prompt', (status?.clients.length ?? 0) > 0
+        ? agentFirstPrompt({ device: 'my browser', pod: 'BrowserPod', statusTool: 'browser_status', demo: 'current tab snapshot' })
+        : agentSetupPrompt({ device: 'my browser', pod: 'BrowserPod', url: mcpUrl, pairUrl: mcpUrl.replace('/mcp', '/pair'), scopes: 'browser:read browser:control', statusTool: 'browser_status' })),
+    }}
     clients={(status?.clients ?? []).map(c => ({ id: c.id, name: c.name, meta: `Paired · ${c.scopes.join(' · ')}` }))}
     onRevoke={c => revoke(c.id)} onRevokeAll={() => revoke()}
     guard={{ label: 'Protect sensitive pages', body: 'Blocks banking, login codes, password managers, and wallets. Extra access stays off unless you allow it.', on: guard, onToggle: () => setGuard(!guard) }}
@@ -243,8 +251,6 @@ export default function App() {
       copied: copied === 'diagnostics', onCopyDiagnostics: () => copy('diagnostics', diagnostics),
       checkLabel: isCompanion ? 'Test local app' : 'Test relay',
       onCheck: () => { refresh(); setNotice(online ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
-      promptCopied: copied === 'prompt',
-      onCopyFirstPrompt: () => copy('prompt', `Connect to BrowserPod at ${mcpUrl} and pair with the code on the BrowserPod home screen. Then take a browser_snapshot of my current tab and tell me what you see. Typed text is never recorded.`),
       onCheckUpdate: checkUpdate,
       activity: (status?.activity ?? []).map(a =>
         `${new Date(a.at).toLocaleString()} · ${a.tool} · ${a.scope}${a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · ${a.outcome}`),
