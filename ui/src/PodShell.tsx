@@ -272,6 +272,15 @@ export default function PodShell(props: PodShellProps) {
               </div>
               <div style={{ flex: 'none' }}><Button variant="primary" size="M" label="Save & Restart" onClick={props.network.onSaveHostname} /></div>
             </div>
+            {props.debug && <>
+              {divider}
+              {fieldLabel('Diagnostics')}
+              <pre style={{ margin: `${S.M}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
+              <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
+                <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
+                <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
+              </div>
+            </>}
           </section>
 
           <section style={card} aria-label="System checks">
@@ -325,10 +334,7 @@ export default function PodShell(props: PodShellProps) {
           <section style={card} aria-label="Debug console">
             {title('Debug console')}
             {body(props.debug.statusLine)}
-            <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
             <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-              <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
-              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
             </div>
