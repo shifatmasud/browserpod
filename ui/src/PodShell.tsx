@@ -4,7 +4,7 @@ import Button from './components/core/Button';
 import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
 import SegmentedTab from './components/core/SegmentedTab';
-import { diffusedBorderColor, getBorder1px, getBorder1pxEdge, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
+import { diffusedBorderColor, diffusedBorderStrongOpacity, getBorder1px, getBorder1pxEdge, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
 
 /* Unified pod UI — byte-identical in DroidPod (fork), WinPod, BrowserPod.
    Layout reuses the current DroidPod app EXACTLY:
@@ -12,9 +12,10 @@ import { diffusedBorderColor, getBorder1px, getBorder1pxEdge, getShadePalette, s
    Home: Paused/Live banner + Resume/Pause, alert banner + Fix,
    Pairing code Copy/New + MCP URL Copy/Share card,
    Access & Protection (clients Revoke All/Revoke, guard toggle,
-   control indicator toggle, screenshots row).
+   control indicator toggle, keep-awake toggle, screenshots row).
    Settings: Network segmented + hostname Save & Restart,
-   keep-screen card, notification webhook card, system checks card.
+   system checks card, notification webhook card, then device
+   extras, debug console, reset last.
    Shade-DS styling only. No bottom/footer text. */
 
 export type PodClient = { id: string; name: string; meta: string };
@@ -25,7 +26,7 @@ export type PodDebug = {
   copied?: boolean; onCopyDiagnostics: () => void;
   checkLabel: string; onCheck: () => void;
   onCopyFirstPrompt: () => void; promptCopied?: boolean;
-  onCheckUpdate: () => void; onReleases: () => void;
+  onCheckUpdate: () => void;
   activity: string[]; onClearActivity: () => void;
   autoUpdate: PodToggleRow;
   reset: { title: string; body: string; actionLabel: string; onReset: () => void };
@@ -88,14 +89,14 @@ export type PodShellProps = {
 
 export default function PodShell(props: PodShellProps) {
   const { mode, page, paused } = props;
-  const [checksOpen, setChecksOpen] = useState(true);
+  const [checksChoice, setChecksChoice] = useState<boolean | null>(null);
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, boxSizing: 'border-box', minWidth: 0, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
   const banner = (tone: 'warning' | 'success'): React.CSSProperties => ({
     background: tone === 'warning' ? p.Warning.Surface[1] : p.Success.Surface[1],
     borderRadius: R.XL, padding: S.XL, boxSizing: 'border-box', minWidth: 0,
-    ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], shadeTokens.Opacity.Light)),
+    ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], diffusedBorderStrongOpacity)),
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L,
   });
   const title = (s: string) => <h2 style={{ margin: 0, color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{s}</h2>;
@@ -103,17 +104,22 @@ export default function PodShell(props: PodShellProps) {
   const label = (s: string) => <span style={{ color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, letterSpacing: T.Label.L.letterSpacing }}>{s}</span>;
   const fieldLabel = (s: string) => <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight }}>{s}</div>;
   const divider = <div aria-hidden="true" style={{ height: 0, margin: `${S.XL}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
+  // Text actions reuse the exact Shade-DS Button (tertiary), never a
+  // raw <button>: same StateLayer hover (Time.3x), no tap highlight.
   const textLink = (text: string, onClick: () => void, color: string = p.Focus.Content[1]) => (
     <Button variant="tertiary" size="S" label={text} customColor={color} onClick={onClick}
-      style={{ height: shadeTokens.Height.XS, padding: `0 ${S.XS}px`, margin: `-${S.S}px 0`, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, whiteSpace: 'nowrap' }} />
+      style={{ height: 'auto', padding: `${S.S}px ${S.XS}px`, margin: `-${S.S}px 0`, color, fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight, whiteSpace: 'nowrap' }} />
   );
   const toggleRow = (r: PodToggleRow) => (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.XL }}>
-      <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>{r.label}</div>{r.body ? body(r.body) : null}</div>
-      <div style={{ flex: 'none' }}><Toggle ariaLabel={r.label} isOn={r.on} onToggle={r.onToggle} /></div>
+    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: S.XL }}>
+      <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>{r.label}</div>{r.body ? body(r.body) : null}</div>
+      <div style={{ flex: 'none', height: T.Title.S.lineHeight, display: 'flex', alignItems: 'center' }}><Toggle ariaLabel={r.label} isOn={r.on} onToggle={r.onToggle} /></div>
     </div>
   );
   const ready = props.checks.filter(c => c.ok).length;
+  // Quiet when ready, expanded when action is needed; tap overrides.
+  const checksOpen = checksChoice ?? ready < props.checks.length;
+  const setChecksOpen = (v: boolean) => setChecksChoice(v);
   const setupPending = !!props.setup && props.setup.steps.some(c => !c.ok);
   const currentStep = props.setup?.steps.findIndex(c => !c.ok) ?? -1;
   const stepIcon = (c: PodCheck, i: number) => c.ok
@@ -237,12 +243,14 @@ export default function PodShell(props: PodShellProps) {
             {divider}
             {toggleRow(props.control)}
             {divider}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.XL }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
+            {toggleRow(props.keepScreen)}
+            {divider}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: S.L }}>
+              <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>{props.screenshots.label}</div>
                 {body(props.screenshots.body)}
               </div>
-              <div style={{ flex: 'none' }}><Button variant="primary" size="L" label={props.screenshots.actionLabel} onClick={props.screenshots.onAction} /></div>
+              <div style={{ flex: 'none', alignSelf: 'flex-start' }}><Button variant="primary" size="L" label={props.screenshots.actionLabel} onClick={props.screenshots.onAction} /></div>
             </div>
           </section>
           {props.homeExtra}
@@ -253,7 +261,7 @@ export default function PodShell(props: PodShellProps) {
           <section style={card} aria-label="Network">
             {title('Network')}
             <div style={{ marginTop: S.L }}>
-              <SegmentedTab ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
+              <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
             <div style={{ marginTop: S.M }}>{body(props.network.helper)}</div>
             {divider}
@@ -264,27 +272,6 @@ export default function PodShell(props: PodShellProps) {
               </div>
               <div style={{ flex: 'none' }}><Button variant="primary" size="M" label="Save & Restart" onClick={props.network.onSaveHostname} /></div>
             </div>
-          </section>
-
-          <section style={card} aria-label={props.keepScreen.label}>{toggleRow(props.keepScreen)}</section>
-
-          <section style={card} aria-label="Notification webhook">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
-              {title('Notification webhook')}{label(props.webhook.status)}
-            </div>
-            {body(props.webhook.body)}
-            {fieldLabel('Webhook URL')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Webhook URL" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
-            {fieldLabel('Signing secret (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Signing secret" type="password" value={props.webhook.secret} placeholder="Signs each delivery with HMAC-SHA256" onChange={e => props.webhook.onSecret(e.target.value)} />
-            {fieldLabel('Apps filter (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Apps filter" value={props.webhook.apps} placeholder="com.whatsapp, com.kakao.talk" onChange={e => props.webhook.onApps(e.target.value)} />
-            <div style={{ marginTop: S.S }}>{body('Leave blank to send every app allowed by Sensitive App Guard.')}</div>
-            <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
-              <div style={{ flex: 1 }}><Button variant="secondary" size="L" customFill={p.Base.Surface[1]} style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
-              <div style={{ flex: 1 }}><Button variant="secondary" size="L" customFill={p.Base.Surface[1]} style={{ width: '100%' }} label="Send Test" onClick={props.webhook.onTest} /></div>
-            </div>
-            <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
           </section>
 
           <section style={card} aria-label="System checks">
@@ -314,6 +301,25 @@ export default function PodShell(props: PodShellProps) {
               ))}
             </div>}
           </section>
+
+          <section style={card} aria-label="Notification webhook">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
+              {title('Notification webhook')}{label(props.webhook.status)}
+            </div>
+            {body(props.webhook.body)}
+            {fieldLabel('Webhook URL')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Webhook URL" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
+            {fieldLabel('Signing secret (optional)')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Signing secret" type="password" value={props.webhook.secret} placeholder="Signs each delivery with HMAC-SHA256" onChange={e => props.webhook.onSecret(e.target.value)} />
+            {fieldLabel('Apps filter (optional)')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Apps filter" value={props.webhook.apps} placeholder="com.whatsapp, com.kakao.talk" onChange={e => props.webhook.onApps(e.target.value)} />
+            <div style={{ marginTop: S.S }}>{body('Leave blank to send every app allowed by Sensitive App Guard.')}</div>
+            <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
+              <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
+              <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send Test" onClick={props.webhook.onTest} /></div>
+            </div>
+            <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
+          </section>
           {props.settingsExtra}
           {props.debug && <>
           <section style={card} aria-label="Debug console">
@@ -321,15 +327,12 @@ export default function PodShell(props: PodShellProps) {
             {body(props.debug.statusLine)}
             <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
             <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-              <Button variant="primary" size="L" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
-              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
-              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
-              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
+              <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.XL }}>
-              <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
-              {textLink('Releases', props.debug.onReleases)}
-            </div>
+            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, marginTop: S.XL }}>Recent activity</div>
             <div style={{ display: 'grid', gap: S.S, marginTop: S.M }}>
               {(props.debug.activity.length ? props.debug.activity : ['No tool calls yet.']).map((line, i) => (
                 <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>

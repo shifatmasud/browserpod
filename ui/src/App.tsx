@@ -177,10 +177,6 @@ export default function App() {
         title: 'Start the companion first',
         body: 'Agents can only reach this browser while the companion is running. Start it on this computer, then check again. If it is already running, confirm the companion URL and bridge secret in Settings.',
         actionLabel: 'Check again', onAction: () => refresh(),
-      } : !online ? {
-        title: 'Keep this browser open',
-        body: 'The companion is running, but the extension is offline. Keep this browser open with the BrowserPod extension enabled, then check again.',
-        actionLabel: 'Check again', onAction: () => refresh(),
       } : undefined,
       steps: [
         { label: 'Companion', ok: !!status, detail: 'Lets connected agents reach this browser. Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
@@ -203,7 +199,6 @@ export default function App() {
       promptCopied: copied === 'prompt',
       onCopyFirstPrompt: () => copy('prompt', `Connect to BrowserPod at ${mcpUrl} and pair with the code on the BrowserPod home screen. Then take a browser_snapshot of my current tab and tell me what you see. Typed text is never recorded.`),
       onCheckUpdate: checkUpdate,
-      onReleases: () => window.open('https://github.com/shifatmasud/browserpod/releases', '_blank'),
       activity: (status?.activity ?? []).map(a =>
         `${new Date(a.at).toLocaleString()} · ${a.tool} · ${a.scope}${a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · ${a.outcome}`),
       onClearActivity: clearActivity,
@@ -218,9 +213,7 @@ export default function App() {
     checks={[
       { label: 'Companion', ok: !!status, detail: 'Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
-      { label: 'Sentry', ok: !!status?.sentry.configured, detail: 'Sentry stays off unless SENTRY_DSN is set on the companion. No typed text, screen content, or secrets are sent.', actionLabel: 'Check again', onAction: () => refresh() },
-      { label: `Version ${status?.version || '0.1.0'}`, ok: true },
-      { label: 'Update', ok: true },
+      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Enter the pairing code on the browser consent page when connecting a new client.', actionLabel: 'Check again', onAction: () => refresh() },
     ]}
     settingsExtra={<>
       <section style={card} aria-label="Bridge secret">

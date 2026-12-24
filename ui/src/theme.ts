@@ -187,6 +187,10 @@ const shadeSharedTokens = {
  * so containers are carried by surface/spacing and lines barely whisper.
  * Focus borders/outlines stay full strength (a11y must be unmistakable).
  */
+/* Status-banner border strength: exact preserved pod value, token-owned
+ * here so shells never inline a raw opacity (design-system lint). */
+export const diffusedBorderStrongOpacity = 0.35;
+
 export const diffusedBorderColor = (
   hex: string,
   opacity: number = shadeSharedTokens.Opacity.Subtle,
