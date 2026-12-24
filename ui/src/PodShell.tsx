@@ -71,15 +71,17 @@ export type PodShellProps = {
     hostname: string;
     onHostname: (v: string) => void;
     onSaveHostname: () => void;
+    saveLabel?: string;
   };
   keepScreen: PodToggleRow;
   webhook: {
     status: string; body: string; url: string; secret: string; apps: string;
     onUrl: (v: string) => void; onSecret: (v: string) => void; onApps: (v: string) => void;
-    onSave: () => void; onTest: () => void; note: string;
+    onSave: () => void; onTest: () => void;
   };
   checks: PodCheck[];
   settingsExtra?: React.ReactNode;
+  settingsExtraAfter?: React.ReactNode;
   setup?: { subtitle: string; steps: PodCheck[]; footer?: string;
     alert?: { title: string; body: string; actionLabel: string; onAction: () => void } };
   debug?: PodDebug;
@@ -223,6 +225,10 @@ export default function PodShell(props: PodShellProps) {
               </div>
             </div>
             <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: prox.label, overflowWrap: 'anywhere' }}>{props.mcpUrl}</div>
+            {props.debug && <div style={{ marginTop: prox.group }}>
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy starter prompt'} onClick={props.debug.onCopyFirstPrompt} />
+              {body('Paste this to your agent with the code above. It connects, pairs, and looks at your current tab.')}
+            </div>}
           </section>
 
           <section style={card} aria-label="Access and protection">
@@ -271,24 +277,14 @@ export default function PodShell(props: PodShellProps) {
               <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
             <div>{body(props.network.helper)}</div>
+            {props.settingsExtra}
             {divider}
             {fieldLabel(props.network.hostnameLabel, 0)}
-            <div style={{ display: 'flex', gap: S.M, alignItems: 'stretch' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.network.hostnameLabel} value={props.network.hostname} onChange={e => props.network.onHostname(e.target.value)} />
-              </div>
-              <div style={{ flex: 'none' }}><Button variant="primary" size="M" label="Save & reconnect" onClick={props.network.onSaveHostname} /></div>
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.network.hostnameLabel} value={props.network.hostname} onChange={e => props.network.onHostname(e.target.value)} />
+            {props.settingsExtraAfter}
+            <div style={{ marginTop: S.L }}>
+              <Button variant="primary" size="L" label={props.network.saveLabel ?? 'Save & reconnect'} onClick={props.network.onSaveHostname} />
             </div>
-            {props.debug && <>
-              {divider}
-              {fieldLabel('Help info', 0)}
-              <pre style={{ margin: 0, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
-              <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-                <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy help info'} onClick={props.debug.onCopyDiagnostics} />
-                <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
-              </div>
-            </>}
-            {props.settingsExtra}
           </section>
 
           <section style={card} aria-label="System checks">
@@ -327,7 +323,8 @@ export default function PodShell(props: PodShellProps) {
             {fieldLabel('Alert link')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
             {fieldLabel('Safety key (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Lets your link prove alerts are real" onChange={e => props.webhook.onSecret(e.target.value)} />
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Optional" onChange={e => props.webhook.onSecret(e.target.value)} />
+            <div style={{ marginTop: S.S }}>{body('Your link can use this key to check an alert really came from BrowserPod.')}</div>
             {fieldLabel('Site filter (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder="web.whatsapp.com, mail.google.com" onChange={e => props.webhook.onApps(e.target.value)} />
             <div style={{ marginTop: S.S }}>{body('Leave blank to send alerts for every allowed site.')}</div>
@@ -335,17 +332,19 @@ export default function PodShell(props: PodShellProps) {
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
               <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></div>
             </div>
-            <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
           </section>
           {props.debug && <>
           <section style={card} aria-label="Debug console">
             {title('Debug console')}
             {body(props.debug.statusLine)}
+            {fieldLabel('Help info')}
+            <pre style={{ margin: 0, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
             <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
-              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
+              <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy help info'} onClick={props.debug.onCopyDiagnostics} />
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
             </div>
-            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, marginTop: prox.group }}>Recent activity</div>
+            {divider}
+            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
             <div style={{ display: 'grid', gap: S.S, marginTop: prox.label }}>
               {(props.debug.activity.length ? props.debug.activity : ['No tool calls yet.']).map((line, i) => (
                 <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
@@ -355,6 +354,9 @@ export default function PodShell(props: PodShellProps) {
               <Button variant="destructive" size="M" label="Clear activity" onClick={props.debug.onClearActivity} />
             </div>
             {divider}
+            <div style={{ marginBottom: S.L }}>
+              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
+            </div>
             {toggleRow(props.debug.autoUpdate)}
           </section>
           <section style={card} aria-label={props.debug.reset.title}>

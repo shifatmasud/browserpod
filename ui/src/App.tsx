@@ -76,6 +76,7 @@ export default function App() {
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
   const [webhookApps, setWebhookApps] = useState('');
+  const [webhookSaved, setWebhookSaved] = useState('');
   const [copied, setCopied] = useState('');
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [resetArmed, setResetArmed] = useState(false);
@@ -152,11 +153,11 @@ export default function App() {
   const version = status?.version || '0.2.0';
   const diagnostics = [
     `BrowserPod ${version} · Chrome extension`,
-    `UTC · ${new Date().toISOString().slice(0, 19).replace('T', ' ')}`,
-    `${isCompanion ? 'Local app (optional)' : 'Cloudflare Relay'} · Paused ${paused ? 'Yes' : 'No'}`,
-    `${isCompanion ? 'Local app' : 'Relay'} ${status ? 'working' : 'offline'} · Extension ${online ? 'working' : 'offline'}`,
-    `Agents connected · ${status?.clients.length ?? 0} · Error reports ${status?.sentry.configured ? 'on' : 'off'}`,
-    `Agent access ${online && !paused ? 'ready' : 'not ready'}`,
+    `${isCompanion ? 'Local app' : 'Relay'}: ${status ? 'working' : 'offline'} · Extension: ${online ? 'working' : 'offline'}`,
+    `Paused: ${paused ? 'yes' : 'no'} · Agents paired: ${status?.clients.length ?? 0}`,
+    `Agent access: ${online && !paused ? 'ready' : 'not ready'}`,
+    `Error reports: ${status?.sentry.configured ? 'on' : 'off'}`,
+    `Checked: ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`,
   ].join('\n');
   const clearActivity = async () => {
     if (status) setStatus({ ...status, activity: [] });
@@ -199,22 +200,22 @@ export default function App() {
     network={{
       value: network,
       options: [{ id: 'relay', title: 'Cloudflare Relay' }, { id: 'companion', title: 'Local Companion' }],
-      helper: isCompanion ? 'Optional app on this computer. Relay is easier — no app needed.' : 'Default. Free on your Cloudflare account, no app to run.',
+      helper: isCompanion ? 'Your agent reaches this browser through an app on this computer. Use this if you do not want a relay.' : 'Recommended. No app to install. Your agent reaches this browser through a free relay.',
       onChange: async id => { setNetwork(id); const c = { ...cfg, mode: id }; setCfg(c); await saveCfg(c); refresh(c); setNotice(id === 'relay' ? 'Relay on (default).' : 'Local Companion on (optional).'); },
       hostnameLabel: isCompanion ? 'Local app link' : 'Relay link',
       hostname: isCompanion ? cfg.companion : cfg.relay,
       onHostname: v => setCfg(isCompanion ? { ...cfg, companion: v } : { ...cfg, relay: v }),
-      onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const ok = await refresh(c); if (ok) setNotice(isCompanion ? 'Local app saved.' : 'Relay saved. Pairing code ready on Home — no extra approval needed.'); },
+      saveLabel: status ? 'Save & reconnect' : 'Save & connect',
+      onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const ok = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Go to Home for your pairing code.'); },
     }}
     keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => setKeepAwake(!keepAwake) }}
     webhook={{
-      status: webhookUrl ? 'On' : 'Off',
-      body: 'Sends each agent action to a web link you choose.',
+      status: webhookSaved ? 'On' : 'Off',
+      body: 'Optional. Send each agent action to a link you choose, for example a chat webhook. Leave the link empty and Save to keep alerts off.',
       url: webhookUrl, secret: webhookSecret, apps: webhookApps,
       onUrl: setWebhookUrl, onSecret: setWebhookSecret, onApps: setWebhookApps,
-      onSave: () => setNotice('Activity alerts saved.'),
-      onTest: () => setNotice(webhookUrl ? 'Test notification sent.' : 'Add a URL first, then send a test.'),
-      note: webhookUrl ? 'On. You get live updates as your agent works.' : 'Off. Add a link to get live agent updates.',
+      onSave: () => { setWebhookSaved(webhookUrl.trim()); setNotice(webhookUrl.trim() ? 'Activity alerts on. Send a test to check your link.' : 'Activity alerts off.'); },
+      onTest: () => setNotice(webhookSaved ? 'Test alert sent to your link.' : 'Add an alert link and Save first. Then send a test.'),
     }}
     setup={{
       subtitle: 'Do these steps once. Then your agent can use this browser.',
@@ -241,7 +242,7 @@ export default function App() {
       diagnostics,
       copied: copied === 'diagnostics', onCopyDiagnostics: () => copy('diagnostics', diagnostics),
       checkLabel: isCompanion ? 'Test local app' : 'Test relay',
-      onCheck: () => { refresh(); setNotice(online ? 'Relay and extension are working.' : 'Relay or extension is offline. Check the relay link and keep this browser open.'); },
+      onCheck: () => { refresh(); setNotice(online ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
       promptCopied: copied === 'prompt',
       onCopyFirstPrompt: () => copy('prompt', `Connect to BrowserPod at ${mcpUrl} and pair with the code on the BrowserPod home screen. Then take a browser_snapshot of my current tab and tell me what you see. Typed text is never recorded.`),
       onCheckUpdate: checkUpdate,
@@ -251,50 +252,49 @@ export default function App() {
       autoUpdate: { label: 'Automatic update checks', body: '', on: autoUpdate, onToggle: () => setAutoUpdate(!autoUpdate) },
       reset: {
         title: 'Reset pairing',
-        body: 'Clears paired clients, keeps your settings, then pairs clean. Use when a client is stuck connecting.',
+        body: 'Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.',
         actionLabel: resetArmed ? 'Tap again to reset' : 'Reset pairing',
         onReset: resetPairing,
       },
     }}
     checks={[
-      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer.' : 'Add your free relay and paste its link above.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay in Network, paste its link, then Save.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready on Home. Give it to your agent within 5 minutes.', actionLabel: 'Check again', onAction: () => refresh() },
     ]}
-    settingsExtra={<>
+    settingsExtra={
       <div aria-label="Setup instructions">
         <h2 style={{ margin: `${S.XL}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Setup</h2>
-        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>
-          1) Tap below to add your free Cloudflare relay. 2) Paste its link above and Save — you turn Live and get a code. 3) Give your agent the code within 5 minutes. No extra approval click.
-        </p>
-        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>
-          Prefer local? Switch above to Local Companion, start the app, paste its key.
-        </p>
-        <div style={{ marginTop: S.L, display: 'flex', gap: S.S, flexWrap: 'wrap' }}>
-          <Button variant="primary" size="L" label="Add free relay (one tap)"
-            onClick={() => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank')} />
-          <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
-            onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
-        </div>
+        {isCompanion ? <>
+          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Start the local app on this computer.</p>
+          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste its link and key below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
+          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
+          <div style={{ marginTop: S.L }}>
+            <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
+              onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
+          </div>
+        </> : <>
+          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Add your free relay. It runs on your own Cloudflare account.</p>
+          <div style={{ marginTop: S.L, display: 'flex', gap: S.S, flexWrap: 'wrap' }}>
+            <Button variant="primary" size="L" label="Add free relay (one tap)"
+              onClick={() => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank')} />
+            <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
+              onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
+          </div>
+          <p style={{ margin: `${S.L}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste the relay link Cloudflare gives you below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
+          <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
+        </>}
       </div>
-      {!isCompanion && <div aria-label="Browser key">
-        <h2 style={{ margin: `${S.XL}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Browser key</h2>
-        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Made in this browser. Sent only to your own relay, so it knows this browser is yours.</p>
-        <div style={{ marginTop: S.L }}>
-          <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save browser key" successLabel="Saved" enableSuccess
-            onClick={async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay) }); setCfg(c); await saveCfg(c); refresh(c); }} />
-        </div>
-      </div>}
-      {isCompanion && <div aria-label="Local app key">
-        <h2 style={{ margin: `${S.XL}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Local app key</h2>
-        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on your computer.</p>
-        <div style={{ marginTop: S.L }}><Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
-          onChange={e => setCfg({ ...cfg, secret: e.target.value })} /></div>
-        <div style={{ marginTop: S.L }}>
-          <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save local app" successLabel="Saved" enableSuccess
-            onClick={async () => { const c = { ...cfg, companion: cleanUrl(cfg.companion) }; setCfg(c); await saveCfg(c); refresh(c); }} />
-        </div>
-      </div>}
-    </>}
+    }
+    settingsExtraAfter={isCompanion ? (
+      <div aria-label="Local app key">
+        <div style={{ margin: `${S.XL}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
+        <Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
+          onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
+        <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on this computer.</p>
+      </div>
+    ) : (
+      <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here, so your relay knows this browser is yours. There is nothing else to copy.</p>
+    )}
   />;
 }
