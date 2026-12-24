@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // BrowserPod real-Chrome e2e proof.
 // Loads the unpacked MV3 extension into a real Chromium/Chrome (headless=new,
-// or headful under xvfb with BP_HEADFUL=1), runs the companion, pairs an agent
-// over MCP JSON-RPC, and exercises the tools end to end. Zero dependencies:
-// CDP over the built-in WebSocket, companion imported in-process.
+// or headful under xvfb with BP_HEADFUL=1), runs the relay core locally
+// (test/relay-harness.mjs, same RelayCore as the Cloudflare Worker), pairs
+// an agent over MCP JSON-RPC, and exercises the tools end to end.
 //
 // Usage: CHROME_BIN=/path/to/chrome node test/e2e-chrome.mjs [--evidence docs/proof]
 // Note: chrome-headless-shell cannot load extensions; use full Chrome/Chromium.
 import http from 'node:http'; import fs from 'node:fs'; import os from 'node:os';
 import path from 'node:path'; import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createServer } from '../companion/server.mjs';
+import { createRelayHarness } from './relay-harness.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extDir = process.env.BP_EXT ? path.resolve(process.env.BP_EXT) : path.join(root, 'extension');
@@ -48,13 +48,16 @@ const pageSrv = http.createServer((req, res) => {
 await new Promise(r => pageSrv.listen(0, '127.0.0.1', r));
 const pageUrl = `http://127.0.0.1:${pageSrv.address().port}/`;
 
-// --- companion -------------------------------------------------------------
-const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-state-'));
-const bridgeSecret = 'e2e-bridge-secret-' + Math.random().toString(36).slice(2);
-const app = createServer({ stateDir, bridgeSecret, timeoutMs: 20000, pollTimeoutMs: 1500 });
+// --- relay (default path; local harness, same core as Worker) --------------
+const deviceSecret = 'e2e-device-secret-' + Math.random().toString(36).slice(2);
+const room = 'e2e-room-' + runId;
+const app = createRelayHarness({ timeoutMs: 20000 });
+await app.core.registerDevice(deviceSecret);
 const addr = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${addr.port}`;
-console.log('companion', base, 'page', pageUrl);
+const mcpBase = base + '?room=' + room;
+console.log('relay', base, 'page', pageUrl);
+const newCode = async () => (await app.core.newPairingCode(deviceSecret)).code;
 
 // --- launch Chrome with unpacked extension ---------------------------------
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-profile-'));
@@ -131,24 +134,24 @@ function cdpEval(wsUrl, expression, extensionContext = false) {
   });
 }
 await cdpEval(sw.webSocketDebuggerUrl,
-  `chrome.storage.local.set({companion:${JSON.stringify(base)},secret:${JSON.stringify(bridgeSecret)},paused:false}).then(()=>'saved')`, true);
-check('popup-equivalent storage save (companion+secret)', true);
+  `chrome.storage.local.set({mode:'relay',relay:${JSON.stringify(base)},room:${JSON.stringify(room)},deviceSecret:${JSON.stringify(deviceSecret)},paused:false}).then(()=>'saved')`, true);
+check('popup-equivalent storage save (relay+room)', true);
 
-// wait for extension to poll companion
+// wait for extension WebSocket to relay
 let online = false;
 for (let i = 0; i < 40 && !online; i++) {
   const h = await (await fetch(base + '/health')).json(); online = h.extensionOnline;
   if (!online) await sleep(500);
 }
-check('extension long-polls companion (extensionOnline)', online);
+check('extension connects to relay over WebSocket (extensionOnline)', online);
 
 // --- pair agent (read+control, NOT evaluate/cookies) ------------------------
-const pair = await (await fetch(base + '/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ code: app.pairingCode(), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
+const pair = await (await fetch(base + '/pair?room=' + room, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: await newCode(), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
 check('pair agent read+control', !!pair.token, JSON.stringify(pair.scopes));
 let rpcId = 0;
 async function rpc(method, params, token = pair.token) {
-  const r = await fetch(base + '/mcp', { method: 'POST',
+  const r = await fetch(base + '/mcp?room=' + room, { method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method, params }) });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -257,10 +260,10 @@ check('browser_tab_close removes tab', !(r.out || []).some(t => t.tabId === tabI
   JSON.stringify(r.out).slice(0, 160));
 
 // gated scopes exercised positively via a second paired client
-const pair2 = await (await fetch(base + '/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ code: app.pairingCode(), name: 'e2e-agent-gated',
+const pair2 = await (await fetch(base + '/pair?room=' + room, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: await newCode(), name: 'e2e-agent-gated',
     scopes: ['browser:evaluate', 'browser:cookies'] }) })).json();
-check('pair gated client (also exercises code rotation)', !!pair2.token, JSON.stringify(pair2.scopes));
+check('pair gated client (fresh single-use code)', !!pair2.token, JSON.stringify(pair2.scopes));
 r = await tool('browser_evaluate', { tabId, script: '20+22' }, pair2.token);
 check('browser_evaluate returns result', r.out?.result === 42, JSON.stringify(r.out));
 r = await tool('browser_cookies', { url: pageUrl }, pair2.token);
@@ -272,44 +275,39 @@ check('browser_cookies gated scope_required', !!r.error && String(r.error.messag
 
 const ping = await rpc('ping', {});
 check('MCP ping', ping.status === 200 && ping.body?.result !== undefined, JSON.stringify(ping.body));
-const notif = await fetch(base + '/mcp', { method: 'POST',
+const notif = await fetch(base + '/mcp?room=' + room, { method: 'POST',
   headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pair.token },
   body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
 check('notification gets 202, no body', notif.status === 202, 'status ' + notif.status);
 
-// --- bridge endpoint + protocol coverage ------------------------------------
-const badSecret = { 'x-browserpod-bridge': 'wrong-secret' };
-const b1 = await fetch(base + '/bridge/poll', { headers: badSecret });
-check('bridge poll rejects wrong secret', b1.status === 401, 'status ' + b1.status);
-const b2 = await fetch(base + '/bridge/result', { method: 'POST',
-  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"id":"x","result":{}}' });
-check('bridge result rejects wrong secret', b2.status === 401, 'status ' + b2.status);
-const b3 = await fetch(base + '/admin/revoke', { method: 'POST',
-  headers: { ...badSecret, 'Content-Type': 'application/json' }, body: '{"all":true}' });
-check('admin revoke rejects wrong secret', b3.status === 401, 'status ' + b3.status);
+// --- relay endpoint auth coverage -------------------------------------------
+const b1 = await fetch(base + '/status?room=' + room, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, body: '{"secret":"wrong"}' });
+check('relay status rejects wrong device secret', b1.status === 401, 'status ' + b1.status);
+const b2 = await fetch(base + '/revoke?room=' + room, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, body: '{"secret":"wrong"}' });
+check('relay revoke rejects wrong device secret', b2.status === 401, 'status ' + b2.status);
+const b3 = await fetch(base + '/pair?room=' + room, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ code: '000000', name: 'x', scopes: ['browser:read'] }) });
+check('relay pair rejects bad code', b3.status === 401, 'status ' + b3.status);
 
-const heartbeat = await (await fetch(base + '/bridge/poll',
-  { headers: { 'x-browserpod-bridge': bridgeSecret } })).json();
-check('idle bridge poll returns heartbeat {id:null}', heartbeat && heartbeat.id === null,
-  JSON.stringify(heartbeat));
-
-// two parallel calls must serialize over the single-poll bridge via the queue
+// two parallel calls over the extension WebSocket
 const [par1, par2] = await Promise.all([tool('browser_tabs'), tool('browser_downloads')]);
-check('parallel calls drain via bridge queue', Array.isArray(par1.out) && Array.isArray(par2.out),
+check('parallel calls drain via relay socket', Array.isArray(par1.out) && Array.isArray(par2.out),
   JSON.stringify(par1.error || par2.error || ''));
 
 // MCP-side timeout while the tool still runs in the extension: the late result
 // is dropped and the bridge must stay functional.
-r = await tool('browser_wait', { tabId, ms: 25000 }); // companion timeoutMs is 20s
+r = await tool('browser_wait', { tabId, ms: 25000 }); // relay timeoutMs is 20s
 check('MCP call times out while tool still runs',
   r.isError && JSON.stringify(r.out).includes('extension_timeout'), JSON.stringify(r.out));
 r = await tool('browser_tabs');
-check('bridge survives post-timeout result post', Array.isArray(r.out), JSON.stringify(r.error));
+check('relay survives post-timeout result', Array.isArray(r.out), JSON.stringify(r.error));
 
-// typed text must not be in activity log / state file / status
-const stateRaw = fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8');
+// typed text must not be in activity log / status
 r = await tool('browser_status');
-check('typed text absent from activity log + state', !stateRaw.includes(secretText) && !JSON.stringify(r.out).includes(secretText),
+check('typed text absent from activity log + status', !JSON.stringify(r.out).includes(secretText),
   'activity: ' + JSON.stringify(r.out?.recentActivity).slice(0, 200));
 
 // pause kill switch via popup page (real popup.html click), then resume.
@@ -379,9 +377,9 @@ check('capture gate: request dropped while paused', !JSON.stringify(r.out).inclu
 check('capture gate: request captured after resume', JSON.stringify(r.out).includes(`resumed-${runId}.txt`), JSON.stringify(r.out?.requests).slice(-140));
 
 // revoke -> 401
-const rev = await fetch(base + '/admin/revoke', { method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'x-browserpod-bridge': bridgeSecret },
-  body: JSON.stringify({ all: true }) });
+const rev = await fetch(base + '/revoke?room=' + room, { method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ secret: deviceSecret }) });
 check('revoke all clients', rev.status === 200, 'status ' + rev.status);
 const after = await rpc('tools/list');
 check('revoked token gets 401', after.status === 401, 'status ' + after.status);

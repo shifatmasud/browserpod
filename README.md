@@ -4,50 +4,90 @@
 
 **Purpose:** Most people do not run a flagship agent cloud. They run one real Chrome,
 logged into their real life, on a modest machine. BrowserPod lets an AI agent they
-paired — and can pause or revoke in one click — control that browser fully over an
-HTTPS JSON-RPC MCP server, with honest limits upfront.
+paired — and can pause or revoke in one click — control that browser fully over MCP — by default through a relay Worker
+on their own Cloudflare account — with honest limits upfront.
 
 Sibling of [WinPod](https://github.com/shifatmasud/winpod) (Windows PC) and
 [DroidPod](https://github.com/HyunSeob/droidpod) (Android phone): same trust model —
 owner pairing code, scopes, pause kill switch, revoke, activity log, typed text
 never recorded.
 
-## Honest architecture (read this first)
+## Architecture — extension + your own Worker (default)
 
-A Chrome extension **cannot listen on an HTTPS port**. No extension can. So BrowserPod is two parts:
+A Chrome extension **cannot listen on an HTTPS port**. So BrowserPod's
+default path is the extension plus a tiny relay Worker running on **your**
+Cloudflare account (free plan, your quota). No companion app to run, no
+Tailscale, no third-party server. A local companion remains **optional**
+for people who prefer everything on one machine (see below).
 
 ```
-AI agent ──HTTPS JSON-RPC (MCP streamable HTTP)──▶ companion (Node, 127.0.0.1:8765)
-                                                      ▲ long-poll bridge (secret)
-                                              Chrome extension (MV3)
-                                                tabs · scripting · debugger/CDP
-Public HTTPS:  tailscale funnel 8765  →  https://<host>.<tailnet>.ts.net/mcp
-               (or BROWSERPOD_TLS_CERT/KEY for direct TLS)
+AI agent ──POST /mcp (Bearer)──▶ your Worker relay ──WSS──▶ extension ──▶ your browser
+                                  (Durable Object per device, WS hibernation)
 ```
 
-## Run it
+![flow](docs/flow.png)
 
-1. `node companion/server.mjs` — prints pairing code + bridge secret (owner only).
-2. Chrome → `chrome://extensions` → Developer mode → **Load unpacked** → `extension/`.
-   Firefox: `npm run build` → `about:debugging#/runtime/this-firefox` → **Load
-   Temporary Add-on** → `dist/browserpod-firefox/manifest.json` (temporary until
-   signed, see below).
-3. Extension popup: paste bridge secret, Save.
-4. `tailscale funnel 8765` for public HTTPS (optional; localhost works for local agents).
-   **The companion URL must be loopback or real HTTPS.** Plain http on a LAN/VPN
-   address is unreachable from extension pages in both browsers - Firefox upgrades
-   the requests to HTTPS, Chrome blocks them as CORS. For a browser in another
-   machine/VM, tunnel instead: `ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@host`
-   and keep the popup at `http://127.0.0.1:8765`.
-5. Pair agent: `POST /pair {"code":"<owner code>","name":"my-agent","scopes":["browser:read","browser:control"]}`
-   → bearer token. Code rotates after every pairing. Never send the code to the agent in chat;
-   type it only into the pairing request you control.
-6. Agent connects MCP streamable HTTP to `https://…/mcp` with `Authorization: Bearer <token>`.
+## Setup
 
-Persistent install (systemd user service, remote browser, troubleshooting):
-[docs/QUICKSTART.md](docs/QUICKSTART.md) · unit template: [companion/browserpod.service](companion/browserpod.service)
+### 1. Deploy your relay — one tap, your quota
 
-## stdio transport / Docker (Glama) — `npm run stdio` or the included Dockerfile (Node 20, non-root) starts the companion on loopback, pairs internally with browser:read+browser:control, and speaks newline JSON-RPC on stdin/stdout. No browser in the container: tools/list works, browser_* calls return extension_offline until a real extension pairs.  ## Tools (18)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod)
+
+Cloudflare clones this repo into your account and provisions the Worker +
+Durable Object from `wrangler.toml`. Copy your relay URL:
+`https://browserpod-relay.<your-subdomain>.workers.dev`
+Free plan is enough (Workers 100k requests/day, DO SQLite, WS hibernation;
+idle relay costs nothing). Prefer terminal? `npx wrangler deploy`.
+
+### 2. Install the extension
+
+- **Chrome/Edge/Brave:** download the Chrome zip from
+  [Releases](https://github.com/shifatmasud/browserpod/releases), unzip,
+  open `chrome://extensions`, enable Developer mode, **Load unpacked**.
+- **Firefox:** download the Firefox zip, open `about:debugging`,
+  **Load Temporary Add-on**, pick the zip (temporary until signed).
+
+### 3. Connect extension to your relay
+
+Open the BrowserPod popup → Settings → paste your relay URL → **Save**.
+The extension generates its own device identity, registers only its hash
+with your relay, and connects over secure WebSocket. Status turns **Live**.
+The popup also carries a Setup instructions card with these steps.
+
+### 4. Pair your agent
+
+On Home tap **New code**. In your agent (Starfall or any MCP client) add:
+
+```
+URL:  https://browserpod-relay.<your-subdomain>.workers.dev/mcp?room=<shown in popup>
+Pair: POST /pair {"code":"<6-digit>","name":"my-agent","scopes":["browser:read","browser:control"]}
+      → Bearer token (shown once, stored hashed)
+```
+
+Codes expire in 5 minutes, work once, and burn after 10 wrong tries.
+`browser:cookies` / `browser:evaluate` are separate opt-in scopes.
+Never send the code to the agent in chat; type it only into the pairing
+request you control.
+
+### 5. Use it
+
+Ask your agent to open a tab, snapshot a page, click, type, screenshot.
+The glass pointer shows where it acts. **Pause** is a kill switch;
+**Revoke** cuts a client off instantly. Typed text is never logged
+(length only).
+
+## Optional: local companion
+
+Prefer no cloud at all? The companion stays available, just not default:
+run `node companion/server.mjs` (prints pairing code + bridge secret),
+switch Network in the popup to **Local Companion**, paste the bridge
+secret, Save. Public HTTPS via `tailscale funnel 8765`. Persistent
+systemd install: [docs/QUICKSTART.md](docs/QUICKSTART.md).
+stdio/Docker (Glama): `npm run stdio` or the included Dockerfile starts
+the companion on loopback and speaks newline JSON-RPC; tools/list works,
+browser_* calls return extension_offline until a real extension pairs.
+
+## Tools (18)
 
 Read (`browser:read`): `browser_status` `browser_tabs` `browser_snapshot` (interactive
 elements with refs, Playwright-MCP style) `browser_screenshot` `browser_console`
@@ -59,23 +99,23 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 
 ## Trust controls
 
-- Pairing code only on companion console; rotates after pairing; tokens stored hashed.
+- Pairing code only in the extension popup (or companion console in optional local mode); single-use, 5-minute expiry, burns after 10 wrong tries; tokens stored hashed.
 - Scopes per client; evaluate/cookies are separate grants, hidden from tools/list otherwise.
-- **Pause kill switch** in extension popup + companion: refuses MCP tools and pairing.
-- Revoke one/all clients (`POST /admin/revoke`, bridge-secret only).
+- **Pause kill switch** in extension popup: refuses MCP tools and capture immediately.
+- Revoke one/all clients from the popup (device-secret authed on the relay).
 - Activity log: tool, scope, outcome, time. **Typed text never recorded — length only.**
 - Chrome shows its yellow "started debugging this browser" banner while CDP is attached.
   That visibility is a feature; BrowserPod does not hide it.
-- Origin guard on /mcp (DNS-rebinding), binds 127.0.0.1 by default.
+- Relay sees tool traffic in transit (TLS both legs) — self-hosting means that relay is your own Cloudflare account, nobody else's. Device secret generated in the extension; only its SHA-256 hash is stored.
 
-## Limitations (v0.1.0)
+## Limitations (v0.2.0)
 
 - Not on Chrome Web Store yet; load unpacked. Debugger permission is powerful — audit the code.
 - No OAuth authorization-server flow yet (bearer pairing only); protected-resource metadata is served.
-- MV3 service worker can sleep; companion reports `extension_offline` honestly instead of hanging.
+- MV3 service worker can sleep; relay reports `extension_offline` honestly instead of hanging. Alarm keepalive reconnects the socket.
 - Snapshot refs are per page-load; re-snapshot after navigation.
 - Network log: method/url/status only, no bodies. Console/network capture starts on first attach.
-- One browser profile per companion. No CAPTCHA solving, no stealth, by design.
+- One browser profile per relay room. No CAPTCHA solving, no stealth, by design.
 
 ## Firefox
 
@@ -94,7 +134,7 @@ Console capture hooks `console.*` at `document_start`; messages logged before
 the hook are missed. The hook runs in the page's MAIN world, so any page script
 can postMessage fake entries into the relay - console entries are not proof the
 page produced them. Capture (console + network, both browsers) only records
-while a bridge secret is configured and the owner is not paused; pause means no
+while a relay (or optional companion secret) is configured and the owner is not paused; pause means no
 new entries, matching Chrome's capture-while-attached model. Key events target the snapshot ref element in the MAIN
 world (legacy `keyCode`/`which` are shadowed on) because pages like google.com
 steal focus and read legacy key properties; even so, JS-driven UI state - an
@@ -104,8 +144,7 @@ runs the real-Chrome e2e against a build without the `debugger` permission, so
 every tool takes the Firefox DOM backend - same 51 checks, 51/51, also in CI.
 
 ## Test
-`npm test` — 7 tests: pairing rotation, origin guard, scoped tools/list, bridge roundtrip,
-evaluate gate, typed-text-never-logged, pause/revoke, tool catalog.
+`npm test` — relay pairing/scopes/dispatch/offline/pause/revoke/brute-force burn, companion server + stdio (optional path), UI status, design-system lint.
 
 Real-Chrome e2e (loads the unpacked extension into full Chrome/Chromium,
 headless=new; chrome-headless-shell cannot load extensions):

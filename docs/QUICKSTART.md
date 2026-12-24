@@ -1,4 +1,8 @@
-# Quickstart
+# Quickstart — optional local companion
+
+> Default BrowserPod needs no companion: extension + your own Cloudflare
+> Worker relay. See [README setup](../README.md#setup). This page is only
+> for the optional everything-local companion path.
 
 Companion as a persistent `systemd --user` service + Chrome extension + a paired
 agent. About 5 minutes. Fast path: `companion/install.sh` does steps 2-3 (idempotent,

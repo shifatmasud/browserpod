@@ -1,5 +1,7 @@
-// BrowserPod extension service worker.
-// Long-polls the local companion, executes tools via tabs/scripting + debugger (CDP).
+// BrowserPod extension service worker. Default: outbound WebSocket to the
+// owner's own Cloudflare Worker relay. Optional: local companion long-poll
+// when the owner picks Companion in Settings. Executes tools via
+// tabs/scripting + debugger (CDP).
 // Chrome uses chrome.debugger (trusted input, console+network capture).
 // Firefox has no debugger API: DOM events for input, tabs.captureTab for
 // screenshots, webRequest for the network log, MAIN-world content scripts for
@@ -8,24 +10,17 @@
 const B=globalThis.browser||chrome;
 const hasCdp=typeof B.debugger?.attach==='function';
 const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
-async function cfg(){return B.storage.local.get({companion:'http://127.0.0.1:8765',secret:'',paused:false});}
+async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false});}
 // console/network capture only while configured and not paused - same outcome
 // as Chrome's capture-while-attached model, but explicit and uniform, so pause
 // means pause in both browsers. Fails closed until the first storage read.
 let captureEnabled=false;
-async function refreshCapture(){const c=await cfg();captureEnabled=!!(c.secret&&!c.paused);}
+async function refreshCapture(){const c=await cfg();captureEnabled=!c.paused&&((c.mode!=='companion'&&c.relay&&c.room)||(c.mode==='companion'&&c.secret));}
 refreshCapture();
-B.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&(ch.secret||ch.paused))refreshCapture();});
+B.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&(ch.relay||ch.room||ch.secret||ch.mode||ch.paused))refreshCapture();});
 async function activeTab(id){ if(id) return B.tabs.get(id);
   const [t]=await B.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
 const push=(m,id,v)=>{const a=m.get(id)||[];a.push(v);m.set(id,a.slice(-100));};
-// Plain-http companions on non-loopback hosts are unreachable from extension
-// pages: Firefox upgrades the requests to HTTPS, Chrome enforces CORS.
-const insecureRemoteHttp=url=>{ try{const u=new URL(url);
-  if(u.protocol!=='http:')return false;
-  const h=u.hostname;
-  return !(h==='localhost'||h.endsWith('.localhost')||h==='[::1]'||h==='::1'||/^127\.\d+\.\d+\.\d+$/.test(h));
-}catch{return false} };
 async function cdp(tabId,method,params={}){
   if(!attached.has(tabId)){ await B.debugger.attach({tabId},'1.3'); attached.add(tabId);
     await B.debugger.sendCommand({tabId},'Page.enable');
@@ -233,14 +228,66 @@ const tools={
       return{result:r[0]?.result??null};}
     catch(e){throw new Error('evaluate_error: '+e.message);}},
 };
-let loopRunning=false;
-async function loop(){ if(loopRunning)return; loopRunning=true;
+// --- relay transport (default) + optional companion poll ------------------
+// Identity: room + deviceSecret generated once here, stored in extension
+// storage; only the secret hash is registered with the owner's relay.
+let ws=null, backoff=1000, connecting=false;
+const hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function ensureIdentity(c){
+  if(c.room&&c.deviceSecret)return c;
+  c={...c,room:c.room||hex(8),deviceSecret:c.deviceSecret||hex(32)};
+  await B.storage.local.set({room:c.room,deviceSecret:c.deviceSecret});
+  return c;
+}
+async function connectRelay(){
+  if(ws||connecting)return; connecting=true;
+  try{
+    const c=await ensureIdentity(await cfg());
+    if(c.mode==='companion'||!c.relay)return;
+    const base=c.relay.replace(/\/$/,'');
+    const reg=await fetch(`${base}/register?room=${c.room}`,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:c.deviceSecret})});
+    if(!reg.ok)throw new Error('relay register '+reg.status);
+    const url=base.replace(/^http/,'ws')+`/ext?room=${c.room}&device=${encodeURIComponent(c.deviceSecret)}`;
+    ws=new WebSocket(url);
+    ws.onopen=()=>{backoff=1000;refreshCapture();};
+    ws.onmessage=async e=>{
+      let cmd; try{cmd=JSON.parse(e.data);}catch{return;}
+      let out;
+      try{ const fresh=await cfg(); if(fresh.paused)throw new Error('paused_by_owner');
+        if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
+        out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
+      }catch(err){ out={id:cmd.id,error:String(err.message||err)}; }
+      try{ws?.send(JSON.stringify(out));}catch{}
+    };
+    ws.onclose=()=>{ws=null;setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);};
+    ws.onerror=()=>{try{ws?.close();}catch{}};
+  }catch(e){
+    setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);
+  }finally{connecting=false;}
+}
+B.runtime.onInstalled.addListener(connectRelay);
+B.runtime.onStartup.addListener(connectRelay);
+connectRelay();
+B.alarms?.create('browserpod-relay-keepalive',{periodInMinutes:1});
+B.alarms?.onAlarm.addListener(()=>connectRelay());
+B.storage.onChanged.addListener((ch,area)=>{
+  if(area!=='local')return;
+  if(ch.relay||ch.room||ch.deviceSecret){ try{ws?.close();}catch{} ws=null; backoff=1000; }
+  connectRelay(); // popup Save wakes a slept worker
+});
+
+// Optional companion transport: only when owner selects Companion mode.
+let pollRunning=false;
+async function companionLoop(){
+  if(pollRunning)return; pollRunning=true;
   try{ while(true){
-    const c=await cfg(); if(!c.secret){await new Promise(r=>setTimeout(r,3000));continue;}
+    const c=await cfg();
+    if(c.mode!=='companion'||!c.secret){await new Promise(r=>setTimeout(r,3000));continue;}
     try{
-      const res=await fetch(c.companion+'/bridge/poll',{headers:{'x-browserpod-bridge':c.secret},
-        signal:AbortSignal.timeout(40000)}); // server holds polls up to 25s
-      if(!res.ok){await new Promise(r=>setTimeout(r,5000));continue;} // e.g. 401 wrong secret: don't hot-loop
+      const res=await fetch(c.companion.replace(/\/$/,'')+'/bridge/poll',
+        {headers:{'x-browserpod-bridge':c.secret},signal:AbortSignal.timeout(40000)});
+      if(!res.ok){await new Promise(r=>setTimeout(r,5000));continue;}
       const cmd=await res.json();
       if(cmd&&cmd.id){
         let out; const fresh=await cfg();
@@ -248,16 +295,12 @@ async function loop(){ if(loopRunning)return; loopRunning=true;
           if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
           out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
         }catch(e){out={id:cmd.id,error:String(e.message||e)};}
-        await fetch(c.companion+'/bridge/result',{method:'POST',
-          headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},body:JSON.stringify(out)});
+        await fetch(c.companion.replace(/\/$/,'')+'/bridge/result',{method:'POST',
+          headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},
+          body:JSON.stringify(out)});
       }
-    }catch(e){
-      if(insecureRemoteHttp(c.companion)&&!loop.warnedPlainHttp){ loop.warnedPlainHttp=true;
-        console.warn('[browserpod] companion is plain http on a non-loopback host - unreachable from extension pages (Firefox upgrades to HTTPS, Chrome blocks as CORS). Use http://127.0.0.1 (e.g. ssh -L tunnel) or real HTTPS.'); }
-      await new Promise(r=>setTimeout(r,2000));}
-  } } finally { loopRunning=false; }
+    }catch{ await new Promise(r=>setTimeout(r,2000)); }
+  } } finally { pollRunning=false; }
 }
-B.runtime.onInstalled.addListener(loop); B.runtime.onStartup.addListener(loop); loop();
-B.alarms?.create('browserpod-keepalive',{periodInMinutes:1});
-B.alarms?.onAlarm.addListener(()=>loop());
-B.storage.onChanged.addListener(()=>loop()); // popup Save wakes a slept worker
+companionLoop();
+B.storage.onChanged.addListener(()=>companionLoop());

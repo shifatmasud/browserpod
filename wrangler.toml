@@ -1,0 +1,11 @@
+name = "browserpod-relay"
+main = "relay/worker.mjs"
+compatibility_date = "2026-12-24"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "BrowserPodRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BrowserPodRoom"]

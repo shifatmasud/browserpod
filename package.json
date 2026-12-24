@@ -1,19 +1,20 @@
 {
   "name": "browserpod",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
-  "description": "Chrome extension + companion MCP server: paired AI agents control your real browser over HTTPS JSON-RPC",
+  "description": "Extension + your own Cloudflare Worker relay by default (local companion optional): paired AI agents control your real browser over MCP",
   "scripts": {
     "start": "node companion/server.mjs",
     "stdio": "node companion/stdio.mjs",
     "build": "node scripts/build-extension.mjs",
-    "test": "node --test test/server.test.mjs test/server-robustness.test.mjs test/stdio.test.mjs test/ui.test.mjs test/design-system.test.mjs",
+    "test": "node --test test/relay.test.mjs test/server.test.mjs test/server-robustness.test.mjs test/stdio.test.mjs test/ui.test.mjs test/design-system.test.mjs",
     "test:e2e": "node test/e2e-chrome.mjs --evidence docs/proof",
     "test:e2e:dom": "node test/e2e-dom.mjs --evidence docs/proof",
     "build:ui": "npm --prefix ui run build",
     "lint:ds": "node scripts/lint-design-system.mjs",
-    "lint:ds:self-test": "node scripts/lint-design-system.mjs --self-test"
+    "lint:ds:self-test": "node scripts/lint-design-system.mjs --self-test",
+    "deploy:relay": "npx wrangler deploy"
   },
   "engines": {
     "node": ">=18"
@@ -24,7 +25,8 @@
     "SECURITY.md",
     "companion/",
     "extension/",
-    "server.json",
+    "relay/",
+    "wrangler.toml",
     "ui/options.html",
     "ui/package.json",
     "ui/popup.html",
