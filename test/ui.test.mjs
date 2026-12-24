@@ -24,6 +24,13 @@ test('bridge status: owner-only, clients/scopes/activity, no typed text or secre
       headers: { 'x-browserpod-bridge': 'test-bridge', 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: st.clients[0].id }) })).json();
     assert.equal(rv.clients, 0);
+    // debug console parity: clear activity is bridge-auth only and empties the log
+    assert.equal((await fetch(base + '/bridge/activity/clear', { method: 'POST' })).status, 401);
+    const cl = await (await fetch(base + '/bridge/activity/clear', { method: 'POST',
+      headers: { 'x-browserpod-bridge': 'test-bridge' } })).json();
+    assert.equal(cl.activity, 0);
+    const st2 = await (await fetch(base + '/bridge/status', { headers: { 'x-browserpod-bridge': 'test-bridge' } })).json();
+    assert.equal(st2.activity.length, 0);
   } finally { app.srv.close(); }
 });
 
@@ -36,7 +43,7 @@ test('extension ships React popup + options built from Shade-DS ui source', () =
     '../ui/src/components/core/SegmentedTab.tsx', '../ui/src/components/core/Input.tsx'])
     assert.ok(fs.existsSync(new URL(f, import.meta.url)), f);
   const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../ui/src/PodShell.tsx', import.meta.url), 'utf8');
-  for (const word of ['Home','Settings','Paused','Resume','Pairing code','MCP URL','Access & Protection','Connected clients','Revoke All','Protect sensitive pages','Control indicator','Screenshots','Network','Save & Restart','Notification webhook','System checks','browser:read','Recent activity','Sentry','Check update'])
+  for (const word of ['Home','Settings','Paused','Resume','Pairing code','MCP URL','Access & Protection','Connected clients','Revoke All','Protect sensitive pages','Control indicator','Screenshots','Network','Save & Restart','Notification webhook','System checks','browser:read','Recent activity','Sentry','Check update','Finish setup','Complete these steps once to turn this browser into a standalone MCP server.','Debug console','Copy diagnostics','Copy first prompt','Clear activity','Automatic update checks','Reset companion pairing','Check bridge'])
     assert.ok(app.includes(word), word);
   assert.ok(!/border:\s*['"`]?\d/.test(app), 'no plain CSS borders in App');
   assert.ok(!app.includes('<footer') && !app.includes('fork proposal'), 'no bottom text');

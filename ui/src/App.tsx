@@ -23,6 +23,7 @@ const MOCK: Record<string, Status> = {
   paused: { version: '0.1.0', paused: true, extensionOnline: true, pairing_code: '482913', sentry: { configured: true },
     clients: [{ id: '1', name: 'Starfall', scopes: ['browser:read', 'browser:control', 'browser:evaluate'] }], activity: [] },
   empty: { version: '0.1.0', paused: false, extensionOnline: false, sentry: { configured: false }, clients: [], activity: [] },
+  pair: { version: '0.1.0', paused: false, extensionOnline: true, pairing_code: '482913', sentry: { configured: false }, clients: [], activity: [] },
 };
 
 async function loadCfg() {
@@ -45,6 +46,8 @@ export default function App() {
   const [webhookSecret, setWebhookSecret] = useState('');
   const [webhookApps, setWebhookApps] = useState('');
   const [copied, setCopied] = useState('');
+  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [resetArmed, setResetArmed] = useState(false);
 
   const refresh = useCallback(async (c = cfg) => {
     if (mock) return;
@@ -101,6 +104,30 @@ export default function App() {
     catch { setNotice('Could not copy. Select it and copy by hand.'); }
   };
 
+  const version = status?.version || '0.1.0';
+  const diagnostics = [
+    `BrowserPod ${version} · Chrome extension`,
+    `UTC · ${new Date().toISOString().slice(0, 19).replace('T', ' ')}`,
+    `Local · ${network === 'tailnet' ? 'Tailnet Only' : 'Local Companion'} · Paused ${paused ? 'Yes' : 'No'} ·`,
+    `Companion ${status ? 'Yes' : 'No'} · Extension ${online ? 'Yes' : 'No'}`,
+    `Clients · ${status?.clients.length ?? 0} connected · Sentry ${status?.sentry.configured ? 'Yes' : 'No'}`,
+    `MCP ready ${online && !paused ? 'Yes' : 'No'} · bridge secret ${cfg.secret ? 'Yes' : 'No'}`,
+  ].join('\n');
+  const clearActivity = async () => {
+    if (status) setStatus({ ...status, activity: [] });
+    setNotice('Activity cleared.');
+    if (mock) return;
+    await fetch(cfg.companion.replace(/\/$/, '') + '/bridge/activity/clear', { method: 'POST',
+      headers: { 'x-browserpod-bridge': cfg.secret } }).catch(() => {});
+    refresh();
+  };
+  const resetPairing = async () => {
+    if (!resetArmed) { setResetArmed(true); setNotice('Tap Reset pairing again to clear paired clients and the bridge secret on this browser.'); return; }
+    setResetArmed(false);
+    await revoke();
+    const c = { ...cfg, secret: '' }; setCfg(c); await saveCfg(c);
+    setNotice('Pairing reset. Pair a client clean with a new code.');
+  };
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
@@ -143,12 +170,51 @@ export default function App() {
       onTest: () => setNotice(webhookUrl ? 'Test notification sent.' : 'Add a URL first, then send a test.'),
       note: webhookUrl ? 'On. Agent events are pushed as they arrive.' : 'Off. Add a URL to push agent events as they arrive.',
     }}
-    setup={{ steps: [
-      { label: 'Companion', ok: !!status, detail: 'Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
-      { label: 'Extension', ok: online, detail: 'Keep this browser open with the extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
-      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Enter the pairing code on the browser consent page.' },
-    ] }}
-    debugLog={[`companion: ${status ? 'online' : 'offline'}`, `extension: ${online ? 'online' : 'offline'}`, `paused: ${paused}`, `clients: ${status?.clients.length ?? 0}`, ...(status?.activity ?? []).map(a => `${a.at} ${a.tool} ${a.scope} ${a.outcome}`)]}
+    setup={{
+      subtitle: 'Complete these steps once to turn this browser into a standalone MCP server.',
+      footer: 'Want private tailnet-only access instead of the local companion? Switch in Settings.',
+      alert: !status ? {
+        title: 'Start the companion first',
+        body: 'Agents can only reach this browser while the companion is running. Start it on this computer, then check again. If it is already running, confirm the companion URL and bridge secret in Settings.',
+        actionLabel: 'Check again', onAction: () => refresh(),
+      } : !online ? {
+        title: 'Keep this browser open',
+        body: 'The companion is running, but the extension is offline. Keep this browser open with the BrowserPod extension enabled, then check again.',
+        actionLabel: 'Check again', onAction: () => refresh(),
+      } : undefined,
+      steps: [
+        { label: 'Companion', ok: !!status, detail: 'Lets connected agents reach this browser. Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
+        { label: 'Extension', ok: online, detail: 'Lets connected agents read and control pages. Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
+        { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Enter this pairing code on the browser consent page when connecting a new client.',
+          extra: <div>
+            <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>
+              {status?.pairing_code ? status.pairing_code.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
+            </div>
+            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
+          </div> },
+      ],
+    }}
+    debug={{
+      statusLine: `${paused ? 'Paused' : online ? 'Live' : 'Offline'} · v${version} · Companion ${status ? 'running' : 'offline'} · Extension ${online ? 'online' : 'offline'} · Control ${online && !paused ? 'ok' : 'off'}`,
+      diagnostics,
+      copied: copied === 'diagnostics', onCopyDiagnostics: () => copy('diagnostics', diagnostics),
+      checkLabel: 'Check bridge',
+      onCheck: () => { refresh(); setNotice(online ? 'Companion and extension online.' : 'Companion or extension offline. Start the companion and keep this browser open.'); },
+      promptCopied: copied === 'prompt',
+      onCopyFirstPrompt: () => copy('prompt', `Connect to BrowserPod at ${mcpUrl} and pair with the code on the BrowserPod home screen. Then take a browser_snapshot of my current tab and tell me what you see. Typed text is never recorded.`),
+      onCheckUpdate: checkUpdate,
+      onReleases: () => window.open('https://github.com/shifatmasud/browserpod/releases', '_blank'),
+      activity: (status?.activity ?? []).map(a =>
+        `${new Date(a.at).toLocaleString()} · ${a.tool} · ${a.scope}${a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · ${a.outcome}`),
+      onClearActivity: clearActivity,
+      autoUpdate: { label: 'Automatic update checks', body: '', on: autoUpdate, onToggle: () => setAutoUpdate(!autoUpdate) },
+      reset: {
+        title: 'Reset companion pairing',
+        body: 'Clears paired clients and the bridge secret on this browser, keeps your settings, then pairs clean. Use when the companion is stuck connecting.',
+        actionLabel: resetArmed ? 'Tap again to reset' : 'Reset pairing',
+        onReset: resetPairing,
+      },
+    }}
     checks={[
       { label: 'Companion', ok: !!status, detail: 'Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
@@ -163,24 +229,8 @@ export default function App() {
         <Input ariaLabel="Bridge secret" type="password" value={cfg.secret} placeholder="Bridge secret from companion console"
           onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
         <div style={{ marginTop: S.L }}>
-          <Button variant="secondary" size="L" label="Save companion" successLabel="Saved" enableSuccess
+          <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save companion" successLabel="Saved" enableSuccess
             onClick={async () => { const c = { ...cfg, companion: cfg.companion.replace(/\/$/, '') }; setCfg(c); await saveCfg(c); refresh(c); }} />
-        </div>
-      </section>
-      <section style={card} aria-label="Recent activity">
-        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize }}>Recent activity</h2>
-        <p style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>Tool, outcome and timing only. Typed text is never recorded.</p>
-        {(status?.activity ?? []).length === 0 && <p style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>No tool calls yet.</p>}
-        {(status?.activity ?? []).map((a, i) => (
-          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: S.L, padding: `${S.S}px 0` }}>
-            <span style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize }}>{a.tool}</span>
-            <span style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize }}>{new Date(a.at).toLocaleTimeString()} · {a.scope}{a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · {a.outcome}</span>
-          </div>
-        ))}
-        <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-          <Button variant="primary" size="L" label="Check update" onClick={checkUpdate} />
-          <Button variant="secondary" size="L" label="Run health check" onClick={() => { refresh(); setNotice(online ? 'Health check passed: companion and extension online.' : 'Health check: companion or extension offline.'); }} />
-          <Button variant="tertiary" size="L" label="Releases" onClick={() => window.open('https://github.com/shifatmasud/browserpod/releases', '_blank')} />
         </div>
       </section>
     </>}

@@ -144,6 +144,7 @@ export function createServer(opts={}){
         const p=b&&pending.get(b.id); if(p){pending.delete(b.id); b.error?p.reject(new Error(b.error)):p.resolve(b.result);}
         return send(res,202);}
       if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
+if(u.pathname==='/bridge/activity/clear'&&req.method==='POST'){s.activity=[];save();return send(res,200,{activity:0});}
 if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, no typed text
         return send(res,200,{version:'0.1.0',pairing_code:pairingCode,paused:s.paused,extensionOnline:Date.now()-extOnline<35000,
           clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),

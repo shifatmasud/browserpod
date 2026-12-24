@@ -19,7 +19,17 @@ import { diffusedBorderColor, getBorder1px, getBorder1pxEdge, getShadePalette, s
 
 export type PodClient = { id: string; name: string; meta: string };
 export type PodToggleRow = { label: string; body: string; on: boolean; onToggle: () => void };
-export type PodCheck = { label: string; ok: boolean; detail?: string; actionLabel?: string; onAction?: () => void };
+export type PodCheck = { label: string; ok: boolean; detail?: string; actionLabel?: string; onAction?: () => void; extra?: React.ReactNode };
+export type PodDebug = {
+  statusLine: string; diagnostics: string;
+  copied?: boolean; onCopyDiagnostics: () => void;
+  checkLabel: string; onCheck: () => void;
+  onCopyFirstPrompt: () => void; promptCopied?: boolean;
+  onCheckUpdate: () => void; onReleases: () => void;
+  activity: string[]; onClearActivity: () => void;
+  autoUpdate: PodToggleRow;
+  reset: { title: string; body: string; actionLabel: string; onReset: () => void };
+};
 
 export type PodShellProps = {
   name: string;
@@ -69,8 +79,9 @@ export type PodShellProps = {
   };
   checks: PodCheck[];
   settingsExtra?: React.ReactNode;
-  setup?: { steps: PodCheck[] };
-  debugLog?: string[];
+  setup?: { subtitle: string; steps: PodCheck[]; footer?: string;
+    alert?: { title: string; body: string; actionLabel: string; onAction: () => void } };
+  debug?: PodDebug;
   notice?: string;
   maxWidth?: number;
 };
@@ -98,11 +109,16 @@ export default function PodShell(props: PodShellProps) {
   );
   const toggleRow = (r: PodToggleRow) => (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.XL }}>
-      <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>{r.label}</div>{body(r.body)}</div>
+      <div style={{ flex: 1, minWidth: 0 }}><div style={{ color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>{r.label}</div>{r.body ? body(r.body) : null}</div>
       <div style={{ flex: 'none' }}><Toggle ariaLabel={r.label} isOn={r.on} onToggle={r.onToggle} /></div>
     </div>
   );
   const ready = props.checks.filter(c => c.ok).length;
+  const setupPending = !!props.setup && props.setup.steps.some(c => !c.ok);
+  const currentStep = props.setup?.steps.findIndex(c => !c.ok) ?? -1;
+  const stepIcon = (c: PodCheck, i: number) => c.ok
+    ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
+    : <Circle size={S.XL + S.XS} weight="bold" color={i === currentStep ? p.Success.Content[1] : p.Base.Content[2]} />;
 
   return (
     <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: S.L, boxSizing: 'border-box' }}>
@@ -125,19 +141,39 @@ export default function PodShell(props: PodShellProps) {
         {props.notice && <div id="msg" role="status" style={{ ...card, padding: S.L, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</div>}
 
         {page === 'home' && <>
-          {props.setup && props.setup.steps.some(c => !c.ok) && <section style={card} aria-label="Finish setup">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>{title('Finish setup')}{label(`${props.setup.steps.filter(c=>c.ok).length} of ${props.setup.steps.length} ready`)}</div>
-            <div style={{ display: 'grid', gap: S.L, marginTop: S.XL }}>
-              {props.setup.steps.map(c => <div key={c.label} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: S.M, minWidth: 0 }}>
-                  {c.ok ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL+S.XS, height: S.XL+S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
-                  : <Circle size={S.XL+S.XS} weight="bold" color={p.Warning.Content[1]} />}
-                  <div><div style={{ fontSize: T.Body.L.fontSize }}>{c.label}</div>{!c.ok && c.detail && body(c.detail)}</div>
+          {setupPending && props.setup && <>
+          <section style={card} aria-label="Finish setup">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.L }}>{title('Finish setup')}{label(`${props.setup.steps.filter(c=>c.ok).length} of ${props.setup.steps.length} ready`)}</div>
+            {body(props.setup.subtitle)}
+            {props.setup.alert && <div style={{ marginTop: S.XL, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
+              <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.alert.title}</div>
+              {body(props.setup.alert.body)}
+              <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.alert.actionLabel} onClick={props.setup.alert.onAction} /></div>
+            </div>}
+            <div style={{ display: 'grid', gap: S.XL, marginTop: S.XL }}>
+              {props.setup.steps.map((c, i) => i === currentStep ? (
+                <div key={c.label} style={{ background: p.Base.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
+                    {stepIcon(c, i)}
+                    <span style={{ fontSize: T.Body.L.fontSize, fontWeight: T.Title.M.fontWeight }}>{c.label}</span>
+                  </div>
+                  {c.detail && <div style={{ marginLeft: S['3XL'] }}>{body(c.detail)}</div>}
+                  {c.extra && <div style={{ margin: `${S.L}px 0 0 ${S['3XL']}px` }}>{c.extra}</div>}
+                  {c.actionLabel && c.onAction && <div style={{ margin: `${S.L}px 0 0 ${S['3XL']}px` }}>
+                    <Button variant="primary" size="L" label={c.actionLabel} onClick={c.onAction} />
+                  </div>}
                 </div>
-                {!c.ok && c.actionLabel && c.onAction && <div style={{ flex: 'none' }}><Button variant="secondary" size="L" label={c.actionLabel} onClick={c.onAction} /></div>}
-              </div>)}
+              ) : (
+                <div key={c.label} style={{ display: 'flex', alignItems: 'center', gap: S.M, padding: `0 ${S.L}px` }}>
+                  {stepIcon(c, i)}
+                  <span style={{ color: p.Base.Content[2], fontSize: T.Body.L.fontSize }}>{c.label}</span>
+                </div>
+              ))}
             </div>
-          </section>}
+          </section>
+          {props.setup.footer && <p style={{ margin: 0, padding: `0 ${S.L}px`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{props.setup.footer}</p>}
+          </>}
+          {!setupPending && <>
           <section style={banner(paused || props.offline ? 'warning' : 'success')} aria-label="Status">
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: S.S, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
@@ -149,7 +185,7 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ flex: 'none' }}><Button id="pause" variant="primary" size="L" label={paused ? 'Resume' : 'Pause'} onClick={props.onPauseToggle} /></div>
           </section>
 
-          {props.alert && !(props.setup && props.setup.steps.some(c => !c.ok)) && <section style={banner('warning')} aria-label="Needs attention">
+          {props.alert && <section style={banner('warning')} aria-label="Needs attention">
             <span style={{ color: p.Warning.Content[1], fontSize: T.Body.L.fontSize }}>{props.alert.text}</span>
             <div style={{ flex: 'none' }}><Button variant="secondary" size="L" label={props.alert.actionLabel} onClick={props.alert.onAction} /></div>
           </section>}
@@ -210,6 +246,7 @@ export default function PodShell(props: PodShellProps) {
             </div>
           </section>
           {props.homeExtra}
+          </>}
         </>}
 
         {page === 'settings' && <>
@@ -244,8 +281,8 @@ export default function PodShell(props: PodShellProps) {
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Apps filter" value={props.webhook.apps} placeholder="com.whatsapp, com.kakao.talk" onChange={e => props.webhook.onApps(e.target.value)} />
             <div style={{ marginTop: S.S }}>{body('Leave blank to send every app allowed by Sensitive App Guard.')}</div>
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
-              <div style={{ flex: 1 }}><Button variant="secondary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
-              <div style={{ flex: 1 }}><Button variant="secondary" size="L" style={{ width: '100%' }} label="Send Test" onClick={props.webhook.onTest} /></div>
+              <div style={{ flex: 1 }}><Button variant="secondary" size="L" customFill={p.Base.Surface[1]} style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
+              <div style={{ flex: 1 }}><Button variant="secondary" size="L" customFill={p.Base.Surface[1]} style={{ width: '100%' }} label="Send Test" onClick={props.webhook.onTest} /></div>
             </div>
             <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
           </section>
@@ -277,14 +314,40 @@ export default function PodShell(props: PodShellProps) {
               ))}
             </div>}
           </section>
-          <section style={card} aria-label="Debug console">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>{title('Debug console')}
-              <svg width={S.XL + S.XS} height={S.XL + S.XS} viewBox="0 0 28 28" aria-label="Agent pointer" role="img"><defs><linearGradient id="pod-pointer-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={p.Base.Surface[1]} stopOpacity={shadeTokens.Opacity.High}/><stop offset=".55" stopColor={p.Focus.Surface[1]} stopOpacity={shadeTokens.Opacity.High}/><stop offset="1" stopColor={p.Focus.Content[1]} stopOpacity={shadeTokens.Opacity.Medium}/></linearGradient><filter id="pod-pointer-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter></defs><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="url(#pod-pointer-glass)" style={{ backdropFilter: `blur(${S.S - S['2XS']}px)` }} /><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="none" stroke={p.Focus.Content[1]} strokeOpacity={shadeTokens.Opacity.Medium} strokeWidth="3" filter="url(#pod-pointer-blur)" clipPath={`inset(0 round ${R.S}px)`} /></svg>
-            </div>
-            {body('Status, checks and recent tool outcomes. Typed text and secrets are never shown.')}
-            <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: S['13XL'] - S.XL, overflow: 'auto' }}>{(props.debugLog?.length ? props.debugLog : ['No debug events yet.']).join('\n')}</pre>
-          </section>
           {props.settingsExtra}
+          {props.debug && <>
+          <section style={card} aria-label="Debug console">
+            {title('Debug console')}
+            {body(props.debug.statusLine)}
+            <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
+            <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
+              <Button variant="primary" size="L" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
+              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
+              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
+              <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.XL }}>
+              <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
+              {textLink('Releases', props.debug.onReleases)}
+            </div>
+            <div style={{ display: 'grid', gap: S.S, marginTop: S.M }}>
+              {(props.debug.activity.length ? props.debug.activity : ['No tool calls yet.']).map((line, i) => (
+                <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
+              ))}
+            </div>
+            <div style={{ marginTop: S.L }}>
+              <Button variant="destructive" size="M" label="Clear activity" onClick={props.debug.onClearActivity} />
+            </div>
+            <div style={{ marginTop: S.XL }}>{toggleRow(props.debug.autoUpdate)}</div>
+          </section>
+          <section style={card} aria-label={props.debug.reset.title}>
+            {title(props.debug.reset.title)}
+            {body(props.debug.reset.body)}
+            <div style={{ marginTop: S.L }}>
+              <Button variant="destructive" size="M" label={props.debug.reset.actionLabel} onClick={props.debug.reset.onReset} />
+            </div>
+          </section>
+          </>}
         </>}
       </div>
     </main>
