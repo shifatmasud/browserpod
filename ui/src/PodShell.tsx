@@ -99,19 +99,18 @@ export default function PodShell(props: PodShellProps) {
     ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], diffusedBorderStrongOpacity)),
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L,
   });
-  /* Proximity ladder (Gestalt, token-only reuse): space grows with
-     unrelatedness — pair XS title->body, label S label->value,
-     group L title->content + each divider side, card XL between cards.
-     In-card subgroup distance (L+L around a divider) stays well under
-     cross-card content distance (XL pad + XL gap + XL pad), so grouping
-     never inverts. One rhythm everywhere; no double spacing after a
-     divider (the next label takes top:0, the divider owns the space). */
+  /* Proximity ladder (Gestalt, token-only reuse): an overline label
+     hugs what is below it (label S) and stands far from what is above
+     (card XL, 3x) so each field reads as one group. Divider: group L
+     above the line, label S below it — the line closes the group above
+     and the next overline hugs its field. Pair XS title->body, card XL
+     between cards. One owner per gap, never double-counted. */
   const prox = { pair: S.XS, label: S.S, group: S.L, card: S.XL };
   const title = (s: string) => <h2 style={{ margin: 0, color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{s}</h2>;
   const body = (s: string) => <p style={{ margin: `${prox.pair}px 0 0`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{s}</p>;
-  const label = (s: string) => <span style={{ color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, letterSpacing: T.Label.L.letterSpacing }}>{s}</span>;
-  const fieldLabel = (s: string, top: number = prox.group) => <div style={{ margin: `${top}px 0 ${prox.label}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight }}>{s}</div>;
-  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${prox.group}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
+  const label = (s: string) => <span style={{ color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight, letterSpacing: T.Label.L.letterSpacing }}>{s}</span>;
+  const fieldLabel = (s: string, top: number = prox.card) => <div style={{ margin: `${top}px 0 ${prox.label}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>{s}</div>;
+  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${prox.group}px 0 ${prox.label}px`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
   // Text actions reuse the exact Shade-DS Button (tertiary), never a
   // raw <button>: same StateLayer hover (Time.3x), no tap highlight.
   const textLink = (text: string, onClick: () => void, color: string = p.Focus.Content[1]) => (
@@ -271,21 +270,21 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ marginTop: S.L }}>
               <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
-            <div style={{ marginTop: prox.pair }}>{body(props.network.helper)}</div>
+            <div>{body(props.network.helper)}</div>
             {divider}
             {fieldLabel(props.network.hostnameLabel, 0)}
             <div style={{ display: 'flex', gap: S.M, alignItems: 'stretch' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.network.hostnameLabel} value={props.network.hostname} onChange={e => props.network.onHostname(e.target.value)} />
               </div>
-              <div style={{ flex: 'none' }}><Button variant="primary" size="M" label="Save & Restart" onClick={props.network.onSaveHostname} /></div>
+              <div style={{ flex: 'none' }}><Button variant="primary" size="M" label="Save & reconnect" onClick={props.network.onSaveHostname} /></div>
             </div>
             {props.debug && <>
               {divider}
-              {fieldLabel('Diagnostics', 0)}
+              {fieldLabel('Help info', 0)}
               <pre style={{ margin: 0, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
               <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-                <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
+                <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy help info'} onClick={props.debug.onCopyDiagnostics} />
                 <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
               </div>
             </>}
@@ -320,21 +319,21 @@ export default function PodShell(props: PodShellProps) {
             </div>}
           </section>
 
-          <section style={card} aria-label="Notification webhook">
+          <section style={card} aria-label="Activity alerts">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
-              {title('Notification webhook')}{label(props.webhook.status)}
+              {title('Activity alerts')}{label(props.webhook.status)}
             </div>
             {body(props.webhook.body)}
-            {fieldLabel('Webhook URL')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Webhook URL" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
-            {fieldLabel('Signing secret (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Signing secret" type="password" value={props.webhook.secret} placeholder="Signs each delivery with HMAC-SHA256" onChange={e => props.webhook.onSecret(e.target.value)} />
-            {fieldLabel('Apps filter (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Apps filter" value={props.webhook.apps} placeholder="com.whatsapp, com.kakao.talk" onChange={e => props.webhook.onApps(e.target.value)} />
-            <div style={{ marginTop: S.S }}>{body('Leave blank to send every app allowed by Sensitive App Guard.')}</div>
+            {fieldLabel('Alert link')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
+            {fieldLabel('Safety key (optional)')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Lets your link prove alerts are real" onChange={e => props.webhook.onSecret(e.target.value)} />
+            {fieldLabel('Site filter (optional)')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder="web.whatsapp.com, mail.google.com" onChange={e => props.webhook.onApps(e.target.value)} />
+            <div style={{ marginTop: S.S }}>{body('Leave blank to send alerts for every allowed site.')}</div>
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
-              <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send Test" onClick={props.webhook.onTest} /></div>
+              <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></div>
             </div>
             <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
           </section>
