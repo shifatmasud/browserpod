@@ -83,7 +83,7 @@ export default function PodShell(props: PodShellProps) {
   const banner = (tone: 'warning' | 'success'): React.CSSProperties => ({
     background: tone === 'warning' ? p.Warning.Surface[1] : p.Success.Surface[1],
     borderRadius: R.XL, padding: S.XL, boxSizing: 'border-box', minWidth: 0,
-    ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], 0.35)),
+    ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], shadeTokens.Opacity.Light)),
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L,
   });
   const title = (s: string) => <h2 style={{ margin: 0, color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{s}</h2>;
@@ -92,7 +92,8 @@ export default function PodShell(props: PodShellProps) {
   const fieldLabel = (s: string) => <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight }}>{s}</div>;
   const divider = <div aria-hidden="true" style={{ height: 0, margin: `${S.XL}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
   const textLink = (text: string, onClick: () => void, color: string = p.Focus.Content[1]) => (
-    <button type="button" onClick={onClick} style={{ background: 'transparent', border: 'none', padding: `${S.S}px ${S.XS}px`, margin: `-${S.S}px 0`, color, cursor: 'pointer', fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, whiteSpace: 'nowrap' }}>{text}</button>
+    <Button variant="tertiary" size="S" label={text} customColor={color} onClick={onClick}
+      style={{ height: shadeTokens.Height.XS, padding: `0 ${S.XS}px`, margin: `-${S.S}px 0`, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, whiteSpace: 'nowrap' }} />
   );
   const toggleRow = (r: PodToggleRow) => (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.XL }}>
@@ -104,7 +105,7 @@ export default function PodShell(props: PodShellProps) {
 
   return (
     <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: S.L, boxSizing: 'border-box' }}>
-      <div style={{ maxWidth: props.maxWidth ?? 720, width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: S.L, boxSizing: 'border-box' }}>
+      <div style={{ maxWidth: props.maxWidth ?? (S['14XL'] + S['13XL'] + S['3XL']), width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: S.L, boxSizing: 'border-box' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.S, padding: `${S.S}px 0` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: S.S, minWidth: 0 }}>
             <div style={{ flex: 'none', display: 'flex' }}>{props.icon}</div>
@@ -112,7 +113,7 @@ export default function PodShell(props: PodShellProps) {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: S.S }}>
             <div style={{ flex: 'none' }}><Button variant="secondary" size="M" style={{ width: S['3XL'], height: S['3XL'], flex: 'none' }} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-              icon={mode === 'dark' ? <Sun size={20} weight="bold" /> : <Moon size={20} weight="bold" />} onClick={props.onToggleMode} /></div>
+              icon={mode === 'dark' ? <Sun size={S.L + S.XS} weight="bold" /> : <Moon size={S.L + S.XS} weight="bold" />} onClick={props.onToggleMode} /></div>
             <div style={{ width: `min(${S['9XL'] + S['5XL']}px, calc(100vw - ${S['9XL'] + S['5XL'] + S['3XL'] + S.XL + S.L + S.XS}px))`, flex: 'none' }}>
               <SegmentedTab ariaLabel={`${props.name} pages`} layoutId="pod-pages" activeTab={page} onTabClick={props.onPage}
                 tabs={[{ id: 'home', title: 'Home' }, { id: 'settings', title: 'Settings' }]} />
@@ -160,7 +161,7 @@ export default function PodShell(props: PodShellProps) {
                 {textLink(props.newCodeLabel ?? 'New', props.onNewCode)}
               </div>
             </div>
-            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: 600, letterSpacing: S.S, color: p.Base.Content[1], margin: `${S.M}px 0 ${S.S}px` }}>{props.pairingCode}</div>
+            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${S.M}px 0 ${S.S}px` }}>{props.pairingCode}</div>
             {body(props.pairingHelper)}
             {props.codeExtra}
             {divider}
@@ -277,10 +278,10 @@ export default function PodShell(props: PodShellProps) {
           </section>
           <section style={card} aria-label="Debug console">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>{title('Debug console')}
-              <svg width="28" height="28" viewBox="0 0 28 28" aria-label="Agent pointer" role="img"><defs><linearGradient id="pod-pointer-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity=".95"/><stop offset=".55" stopColor="#eaf3ff" stopOpacity=".72"/><stop offset="1" stopColor="#bfd9ff" stopOpacity=".58"/></linearGradient><filter id="pod-pointer-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter></defs><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="url(#pod-pointer-glass)" style={{ backdropFilter: 'blur(6px)' }} /><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="none" stroke="#4da3ff" strokeOpacity=".55" strokeWidth="3" filter="url(#pod-pointer-blur)" clipPath="inset(0 round 4px)" /></svg>
+              <svg width={S.XL + S.XS} height={S.XL + S.XS} viewBox="0 0 28 28" aria-label="Agent pointer" role="img"><defs><linearGradient id="pod-pointer-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={p.Base.Surface[1]} stopOpacity={shadeTokens.Opacity.High}/><stop offset=".55" stopColor={p.Focus.Surface[1]} stopOpacity={shadeTokens.Opacity.High}/><stop offset="1" stopColor={p.Focus.Content[1]} stopOpacity={shadeTokens.Opacity.Medium}/></linearGradient><filter id="pod-pointer-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="1.6"/></filter></defs><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="url(#pod-pointer-glass)" style={{ backdropFilter: `blur(${S.S - S['2XS']}px)` }} /><path d="M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z" fill="none" stroke={p.Focus.Content[1]} strokeOpacity={shadeTokens.Opacity.Medium} strokeWidth="3" filter="url(#pod-pointer-blur)" clipPath={`inset(0 round ${R.S}px)`} /></svg>
             </div>
             {body('Status, checks and recent tool outcomes. Typed text and secrets are never shown.')}
-            <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: 1.6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 260, overflow: 'auto' }}>{(props.debugLog?.length ? props.debugLog : ['No debug events yet.']).join('\n')}</pre>
+            <pre style={{ margin: `${S.L}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: S['13XL'] - S.XL, overflow: 'auto' }}>{(props.debugLog?.length ? props.debugLog : ['No debug events yet.']).join('\n')}</pre>
           </section>
           {props.settingsExtra}
         </>}

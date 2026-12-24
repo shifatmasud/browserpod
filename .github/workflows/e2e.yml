@@ -25,6 +25,14 @@ jobs:
         with:
           node-version: 22
 
+      # Shade-DS lint: CI fails on hardcoded colors/spacing/borders/raw
+      # buttons; seeded-violation self-test proves the lint can fail.
+      - name: Design-system lint (Shade-DS)
+        run: npm run lint:ds
+
+      - name: Design-system lint seeded-violation self-test
+        run: npm run lint:ds:self-test
+
       - name: Unit tests
         run: npm test
 

@@ -55,7 +55,7 @@ const Input: React.FC<InputProps> = ({ label, value, onChange, type = 'text', st
       {label && (<label style={{ 
         ...theme.Type.Readable.Label.S, 
         textTransform: 'uppercase',
-        letterSpacing: '0.05em',
+        letterSpacing: theme.Type.Readable.Label.S.letterSpacing,
         display: 'block', 
         marginBottom: theme.space['Space.XS'], 
         color: theme.Color.Base.Content[2],

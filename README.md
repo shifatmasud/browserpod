@@ -119,6 +119,8 @@ MIT. Built with AI assistance, disclosed. Study notes: [docs/STUDY.md](docs/STUD
 
 Popup and options pages are built from ui/ (npm --prefix ui ci, then npm run build:ui); built assets land in extension/assets/. Icon sources and exports live in icons/.
 
+Shade-DS design-system lint: `npm run lint:ds` fails CI on hardcoded colors/spacing, plain CSS borders, or raw `<button>` outside the exact Shade-DS core primitives (tokens live only in `ui/src/theme.ts`; reuse core Button/Input/Toggle/SegmentedTab). `npm run lint:ds:self-test` seeds one violation per category and proves the lint catches them. StateLayer motion is one shared token (`shadeStateLayerTransition`: 300ms Time.3x, ease-out grow, ease-in shrink) and tap highlight is transparent everywhere.
+
 ## Proof log
 
 - 2026-12-15 **Real-Chrome e2e, 27/27 checks passed** in Google Chrome for

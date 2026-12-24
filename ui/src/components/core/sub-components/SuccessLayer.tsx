@@ -148,9 +148,9 @@ export default function SuccessLayer({
             transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 26, mass: 0.9 }}
             style={{
               position: 'absolute',
-              inset: -1, // Overfill by 1px to prevent micro-gaps at button edges
-              width: 'calc(100% + 2px)',
-              height: 'calc(100% + 2px)',
+              inset: -1, // 1px overfill = getBorder1px width, not spacing // Overfill by 1px to prevent micro-gaps at button edges
+              width: `calc(100% + ${theme.space['Space.2XS']})`,
+              height: `calc(100% + ${theme.space['Space.2XS']})`,
               backgroundColor: resolvedColor,
               display: 'flex',
               alignItems: 'center',

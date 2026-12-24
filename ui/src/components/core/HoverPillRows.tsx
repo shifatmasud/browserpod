@@ -18,7 +18,7 @@
 import React, { createContext, useContext, useRef, useState } from 'react';
 import { motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
-import { shadeTokens } from '../../theme';
+import { shadeStateLayerTransition, shadeTokens } from '../../theme';
 import { beginScrub, moveScrub, endScrubSuppressesClick, suppressNextClick, type ScrubState } from '../../touch-scrub';
 
 interface HoverPillRowsProps {
@@ -35,8 +35,8 @@ interface HoverPillRowsProps {
 interface Rect { top: number; left: number; width: number; height: number; radius: string }
 
 const MOVE = { type: 'spring', stiffness: 500, damping: 38 } as const;
-const GROW = { duration: shadeTokens.Time["3x"] / 1000, ease: [0.22, 1, 0.36, 1] as const };
-const SHRINK = { duration: shadeTokens.Time["3x"] / 1000, ease: [0.4, 0, 1, 1] as const };
+const GROW = shadeStateLayerTransition.grow;
+const SHRINK = shadeStateLayerTransition.shrink;
 
 interface HoverLayer {
   handlers: Record<string, (e: never) => void>;
@@ -177,7 +177,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
         transition={reducedMotion ? { duration: 0 } : (visible ? GROW : SHRINK)}
         style={{
           position: 'absolute', left: circleX, top: circleY,
-          x: '-50%', y: '-50%', borderRadius: '50%',
+          x: '-50%', y: '-50%', borderRadius: shadeTokens.Radius.Full,
           pointerEvents: 'none',
           backgroundColor: theme.Color.Base.Content[1],
           opacity: shadeTokens.Opacity.Hover,

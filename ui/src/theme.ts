@@ -198,6 +198,13 @@ export const shadeTokens = {
   ...shadeSharedTokens,
 } as const;
 
+/** Shared StateLayer motion (Shifat): 300ms Time.3x, ease-out grow, ease-in shrink.
+ * Single token reused by Button StateLayer + HoverPillRows; never duplicate locally. */
+export const shadeStateLayerTransition = {
+  grow: { duration: shadeSharedTokens.Time["3x"] / 1000, ease: "easeOut" },
+  shrink: { duration: shadeSharedTokens.Time["3x"] / 1000, ease: "easeIn" },
+} as const;
+
 export const getShadePalette = (resolved: ShadeResolvedTheme) =>
   resolved === "light" ? shadeLightColors : shadeDarkColors;
 

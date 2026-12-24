@@ -15,6 +15,7 @@
 import React, { useEffect } from 'react';
 import { motion, useMotionValue, useSpring, useTransform, AnimatePresence } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
+import { shadeTokens } from '../../theme';
 import { playSound } from '../../services/soundService';
 
 interface ToggleProps {
@@ -30,22 +31,22 @@ const Toggle: React.FC<ToggleProps> = ({ label, ariaLabel, isOn, disabled, onTog
 
   const activeColor = theme.Color.Base.Content[1];
 
-  const motionX = useMotionValue(isOn ? 16 : 0);
+  const motionX = useMotionValue(isOn ? shadeTokens.Space.L : 0);
   const springX = useSpring(motionX, { stiffness: 220, damping: 22, mass: 1 });
 
   useEffect(() => {
-    motionX.set(isOn ? 16 : 0);
+    motionX.set(isOn ? shadeTokens.Space.L : 0);
   }, [isOn, motionX]);
 
-  const scaleX = useTransform(springX, [0, 8, 16], [1, 1.75, 1]);
+  const scaleX = useTransform(springX, [0, shadeTokens.Space.S, shadeTokens.Space.L], [1, 1.75, 1]);
 
   const trackStyle: React.CSSProperties = {
-    width: '40px',
-    height: '24px',
+    width: theme.space['Space.3XL'],
+    height: theme.space['Space.XL'],
     borderRadius: theme.radius['Radius.Full'],
     display: 'flex',
     alignItems: 'center',
-    padding: '4px',
+    padding: theme.space['Space.XS'],
     cursor: disabled ? 'not-allowed' : 'pointer',
     flexShrink: 0,
     position: 'relative',
@@ -56,9 +57,9 @@ const Toggle: React.FC<ToggleProps> = ({ label, ariaLabel, isOn, disabled, onTog
   };
 
   const thumbStyle: React.CSSProperties = {
-    width: '16px',
-    height: '16px',
-    borderRadius: '50%',
+    width: theme.space['Space.L'],
+    height: theme.space['Space.L'],
+    borderRadius: theme.radius['Radius.Full'],
     backgroundColor: theme.Color.Base.Surface[1],
     boxShadow: theme.effects['Effect.Shadow.Drop.1'],
     position: 'relative',

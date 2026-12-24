@@ -4,7 +4,7 @@ import Input from './components/core/Input';
 import PodShell from './PodShell';
 import podIconDark from './assets/pod-icon-dark.png';
 import podIconLight from './assets/pod-icon-light.png';
-import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, shadeTokens, type ShadeResolvedTheme } from './theme';
+import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
 
 type Client = { id: string; name: string; scopes: string[] };
 type Activity = { at: string; tool: string; scope: string; outcome: string; textLength?: number };
@@ -108,9 +108,9 @@ export default function App() {
 
   return <PodShell
     name="BrowserPod"
-    icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={28} height={28} style={{borderRadius:7,display:'block'}} />}
+    icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={S.XL + S.XS} height={S.XL + S.XS} style={{borderRadius:R.M,display:'block'}} />}
     mode={mode} onToggleMode={() => { const m = mode === 'dark' ? 'light' : 'dark'; setMode(m); saveCfg({ theme: m }); }}
-    page={page} onPage={setPage} paused={paused} notice={notice} maxWidth={isOptions ? 960 : 720}
+    page={page} onPage={setPage} paused={paused} notice={notice} maxWidth={isOptions ? S['14XL'] + S['13XL'] + S['10XL'] + S['8XL'] + S['3XL'] : S['14XL'] + S['13XL'] + S['3XL']}
     pauseBody={paused ? 'Remote access and webhooks are off until you resume.' : online ? 'Remote access and webhooks are on. Agents can use this browser within granted scopes.' : 'Companion or extension is offline. Start the companion and keep this browser open.'}
     onPauseToggle={() => setPaused(!paused)}
     alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: () => { refresh(); setNotice('Checked again. Keep this browser open with the extension enabled.'); } } : undefined}
@@ -173,7 +173,7 @@ export default function App() {
         {(status?.activity ?? []).length === 0 && <p style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>No tool calls yet.</p>}
         {(status?.activity ?? []).map((a, i) => (
           <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: S.L, padding: `${S.S}px 0` }}>
-            <span style={{ fontFamily: 'ui-monospace, monospace', fontSize: T.Body.M.fontSize }}>{a.tool}</span>
+            <span style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize }}>{a.tool}</span>
             <span style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize }}>{new Date(a.at).toLocaleTimeString()} · {a.scope}{a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · {a.outcome}</span>
           </div>
         ))}

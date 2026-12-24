@@ -275,7 +275,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       if (!iconClass.includes('ph-bold')) {
         iconClass = `ph-bold ${iconClass}`;
       }
-      return <i className={iconClass} style={{ fontSize: '1.20em' }} />;
+      return <i className={iconClass} style={{ fontSize: theme.space['Space.XL'] }} />;
     }
     return iconProp;
   };
