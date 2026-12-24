@@ -1,6 +1,7 @@
 name = "browserpod-relay"
 main = "relay/worker.mjs"
 compatibility_date = "2026-12-24"
+workers_dev = true
 
 [[durable_objects.bindings]]
 name = "ROOMS"

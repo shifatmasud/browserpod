@@ -39,8 +39,9 @@ async function ensureIdentity(c: Cfg): Promise<Cfg> {
   if (chromeApi) await chromeApi.set({ room: next.room, deviceSecret: next.deviceSecret });
   return next;
 }
+const cleanUrl = (v: string) => v.trim().replace(/\/+$/, '');
 async function companionFetch(c: Cfg, path: string, body?: object) {
-  const r = await fetch(c.companion.replace(/\/$/, '') + path, {
+  const r = await fetch(cleanUrl(c.companion) + path, {
     method: body ? 'POST' : 'GET',
     headers: { 'x-browserpod-bridge': c.secret, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -48,10 +49,14 @@ async function companionFetch(c: Cfg, path: string, body?: object) {
   return r.json();
 }
 async function relayPost(c: Cfg, path: string, body: object = {}) {
-  const r = await fetch(c.relay.replace(/\/$/, '') + path + '?room=' + encodeURIComponent(c.room), {
+  const r = await fetch(cleanUrl(c.relay) + path + '?room=' + encodeURIComponent(c.room), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ secret: c.deviceSecret, ...body }) });
-  if (!r.ok) throw new Error('Relay answered ' + r.status);
+  if (!r.ok) {
+    let reason = '';
+    try { const j = await r.json(); if (j?.error) reason = String(j.error); } catch {}
+    throw new Error(reason ? `Relay answered ${r.status}: ${reason}` : 'Relay answered ' + r.status);
+  }
   return r.json();
 }
 async function saveCfg(v: object) { if (chromeApi) await chromeApi.set(v); }
@@ -75,17 +80,17 @@ export default function App() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [resetArmed, setResetArmed] = useState(false);
 
-  const refresh = useCallback(async (c = cfg) => {
-    if (mock) return;
+  const refresh = useCallback(async (c = cfg): Promise<boolean> => {
+    if (mock) return true;
     try {
       if (c.mode === 'companion') {
         const st = await companionFetch(c, '/bridge/status'); setStatus(st);
         if (st.pairing_code) setPairingCode(st.pairing_code);
         if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
-        return;
+        return true;
       }
-      if (!c.relay) return;
-      const id = await ensureIdentity(c);
+      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('Paste your relay URL in Settings, then Save.'); return false; }
+      const id = await ensureIdentity({ ...c, relay: cleanUrl(c.relay) });
       if (id !== c) setCfg(id);
       await relayPost(id, '/register');
       const st = await relayPost(id, '/status'); setStatus(st);
@@ -93,7 +98,8 @@ export default function App() {
         const j = await relayPost(id, '/pair/code'); setPairingCode(j.code);
       }
       if (st.paused !== id.paused) { setCfg({ ...id, paused: st.paused }); saveCfg({ paused: st.paused }); }
-    } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Companion is offline. Start it, then refresh.' : 'Relay is unreachable. Check the relay URL in Settings.') : e.message); }
+      return true;
+    } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Companion is offline. Start it, then refresh.' : 'Relay is unreachable. Check the relay URL in Settings.') : e.message); return false; }
   }, [cfg, pairingCode]);
 
   useEffect(() => { loadCfg().then(c => { setCfg(c); setNetwork(c.mode || 'relay'); const m = (params.get('theme') || c.theme) === 'light' ? 'light' : 'dark'; setMode(m); applyShadeTokens(document.documentElement, m); refresh(c); }); }, []);
@@ -169,7 +175,7 @@ export default function App() {
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
-  const mcpUrl = isCompanion ? cfg.companion.replace(/\/$/, '') + '/mcp' : cfg.relay ? cfg.relay.replace(/\/$/, '') + '/mcp?room=' + cfg.room : 'Deploy your relay first (Settings)';
+  const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : cleanUrl(cfg.relay) ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : 'Deploy your relay first (Settings)';
 
   return <PodShell
     name="BrowserPod"
@@ -198,7 +204,7 @@ export default function App() {
       hostnameLabel: isCompanion ? 'Companion URL' : 'Relay URL',
       hostname: isCompanion ? cfg.companion : cfg.relay,
       onHostname: v => setCfg(isCompanion ? { ...cfg, companion: v } : { ...cfg, relay: v }),
-      onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cfg.relay.replace(/\/$/, ''), companion: cfg.companion.replace(/\/$/, '') }); setCfg(c); await saveCfg(c); await refresh(c); setNotice(isCompanion ? 'Companion saved.' : 'Relay saved. Pairing code ready on Home — no extra approval needed.'); },
+      onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const ok = await refresh(c); if (ok) setNotice(isCompanion ? 'Companion saved.' : 'Relay saved. Pairing code ready on Home — no extra approval needed.'); },
     }}
     keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => setKeepAwake(!keepAwake) }}
     webhook={{
@@ -256,11 +262,11 @@ export default function App() {
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Pairing code is auto-generated on Home. Pair your agent within 5 minutes; no extra approval step.', actionLabel: 'Check again', onAction: () => refresh() },
     ]}
     settingsExtra={<>
-      <section style={card} aria-label="Setup instructions">
-        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>Setup instructions</h2>
+      <div aria-label="Setup instructions">
+        <h2 style={{ margin: `${S.XL}px 0 0`, paddingTop: S.L, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Setup</h2>
         <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>
-          Default, no app to run: 1) Deploy your relay Worker one tap on your own Cloudflare account (free plan, your quota).
-          2) Paste the relay URL above and Save — status turns Live and a pairing code auto-generates. 3) Pair your agent with that code within 5 minutes. No manual approval step; the single-use code is the approval.
+          Default, no app to run: 1) Deploy your relay Worker one tap on your own Cloudflare account (free plan, your quota). Open its /health URL to confirm ok: true (a 404 / error 1042 means the Worker is not deployed yet).
+          2) Paste the relay URL above and Save — status turns Live and a pairing code auto-generates. 3) Pair your agent with POST /pair?room={cfg.room || '<room>'} using that code within 5 minutes. No manual approval step; the single-use code is the approval.
         </p>
         <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>
           Prefer everything local? The companion stays optional: switch Network to Local Companion, run node companion/server.mjs, paste its bridge secret below.
@@ -271,25 +277,25 @@ export default function App() {
           <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
             onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
         </div>
-      </section>
-      <section style={card} aria-label="Relay identity">
-        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>Relay identity</h2>
+      </div>
+      <div aria-label="Relay identity">
+        <h2 style={{ margin: `${S.XL}px 0 0`, paddingTop: S.L, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Relay identity</h2>
         <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Generated in this browser. The device secret never leaves it except to your own relay. Room: {cfg.room || 'not created yet'}</p>
         <div style={{ marginTop: S.L }}>
           <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save relay" successLabel="Saved" enableSuccess
-            onClick={async () => { const c = await ensureIdentity({ ...cfg, relay: cfg.relay.replace(/\/$/, '') }); setCfg(c); await saveCfg(c); refresh(c); }} />
+            onClick={async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay) }); setCfg(c); await saveCfg(c); refresh(c); }} />
         </div>
-      </section>
-      <section style={card} aria-label="Bridge secret">
-        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>Bridge secret</h2>
+      </div>
+      <div aria-label="Bridge secret">
+        <h2 style={{ margin: `${S.XL}px 0 0`, paddingTop: S.L, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Bridge secret</h2>
         <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Only for the optional local companion. From the companion console; it never leaves this browser.</p>
         <div style={{ marginTop: S.L }}><Input ariaLabel="Bridge secret" type="password" value={cfg.secret} placeholder="Bridge secret from companion console"
           onChange={e => setCfg({ ...cfg, secret: e.target.value })} /></div>
         <div style={{ marginTop: S.L }}>
           <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save companion" successLabel="Saved" enableSuccess
-            onClick={async () => { const c = { ...cfg, companion: cfg.companion.replace(/\/$/, '') }; setCfg(c); await saveCfg(c); refresh(c); }} />
+            onClick={async () => { const c = { ...cfg, companion: cleanUrl(cfg.companion) }; setCfg(c); await saveCfg(c); refresh(c); }} />
         </div>
-      </section>
+      </div>
     </>}
   />;
 }

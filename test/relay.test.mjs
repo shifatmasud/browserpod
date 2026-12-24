@@ -36,3 +36,98 @@ test('pair brute force burns code after 10',async()=>{const core=new RelayCore(m
   await core.registerDevice('s');const{code}=await core.newPairingCode('s');
   for(let i=0;i<10;i++)await assert.rejects(()=>core.pair('111111','x',[]));
   await assert.rejects(()=>core.pair(code,'x',[]));});
+
+test('worker: CORS headers on all responses, /health without/with room, room validation',async()=>{
+  const {default:worker,BrowserPodRoom}=await import('../relay/worker.mjs');
+  const rooms=new Map();
+  const makeRoom=()=>{
+    const store=new Map();
+    const state={storage:{get:async k=>store.get(k),put:async(k,v)=>store.set(k,v)},getWebSockets:()=>[],acceptWebSocket:()=>{}};
+    return new BrowserPodRoom(state);
+  };
+  const env={ROOMS:{idFromName:n=>n,get:id=>{if(!rooms.has(id))rooms.set(id,makeRoom());return rooms.get(id);}}};
+  const pre=await worker.fetch(new Request('https://r.example/register?room=room1234',{method:'OPTIONS'}),env);
+  assert.equal(pre.status,204);
+  assert.equal(pre.headers.get('Access-Control-Allow-Origin'),'*');
+
+  const root=await worker.fetch(new Request('https://r.example/'),env);
+  assert.equal(root.status,200);
+  assert.equal(root.headers.get('Access-Control-Allow-Origin'),'*');
+  assert.equal((await root.json()).ok,true);
+
+  const health=await worker.fetch(new Request('https://r.example/health'),env);
+  assert.equal(health.status,200);
+  assert.equal(health.headers.get('Access-Control-Allow-Origin'),'*');
+  const hj=await health.json();
+  assert.equal(hj.ok,true);
+  assert.equal(hj.roomRequiredForStatus,true);
+
+  const bad=await worker.fetch(new Request('https://r.example/register'),env);
+  assert.equal(bad.status,400);
+  assert.equal(bad.headers.get('Access-Control-Allow-Origin'),'*');
+  assert.equal((await bad.json()).error,'room_required');
+
+  const badHealth=await worker.fetch(new Request('https://r.example/health?room=bad'),env);
+  assert.equal(badHealth.status,400);
+  assert.equal(badHealth.headers.get('Access-Control-Allow-Origin'),'*');
+
+  const room='abcd1234efgh5678';
+  const rHealth=await worker.fetch(new Request(`https://r.example/health?room=${room}`),env);
+  assert.equal(rHealth.status,200);
+  assert.equal(rHealth.headers.get('Access-Control-Allow-Origin'),'*');
+  assert.deepEqual(await rHealth.json(),{ok:true,extensionOnline:false});
+
+  const reg=await worker.fetch(new Request(`https://r.example/register?room=${room}`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:'dev-secret'})}),env);
+  assert.equal(reg.status,200);
+  assert.equal(reg.headers.get('Access-Control-Allow-Origin'),'*');
+
+  const codeRes=await worker.fetch(new Request(`https://r.example/pair/code?room=${room}`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:'dev-secret'})}),env);
+  const {code}=await codeRes.json();
+  const pairRes=await worker.fetch(new Request(`https://r.example/pair?room=${room}`,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,name:'agent',scopes:['browser:read']})}),env);
+  assert.equal(pairRes.headers.get('Access-Control-Allow-Origin'),'*');
+  const {token}=await pairRes.json();
+
+  const notif=await worker.fetch(new Request(`https://r.example/mcp?room=${room}`,{
+    method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})}),env);
+  assert.equal(notif.status,202);
+  assert.equal(notif.headers.get('Access-Control-Allow-Origin'),'*');
+
+  const unauth=await worker.fetch(new Request(`https://r.example/mcp?room=${room}`,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'ping'})}),env);
+  assert.equal(unauth.status,401);
+  assert.equal(unauth.headers.get('Access-Control-Allow-Origin'),'*');
+});
+
+test('worker DO: hibernation webSocketMessage/Close/Error + case-insensitive Upgrade',async()=>{
+  const {BrowserPodRoom}=await import('../relay/worker.mjs');
+  const sent=[];
+  const fakeWs={send:m=>sent.push(JSON.parse(m)),close:()=>{}};
+  const store=new Map();
+  const state={storage:{get:async k=>store.get(k),put:async(k,v)=>store.set(k,v)},getWebSockets:()=>[fakeWs],acceptWebSocket:()=>{}};
+  const room=new BrowserPodRoom(state);
+  assert.equal(!!room.core.ext,true);
+  const p=room.core.dispatch('browser_tabs',{});
+  assert.equal(sent.length,1);
+  room.webSocketMessage(fakeWs,JSON.stringify({id:sent[0].id,result:{tabs:[]}}));
+  assert.deepEqual(await p,{tabs:[]});
+  room.webSocketClose(fakeWs);
+  assert.equal(!!room.core.ext,false);
+  // Binary message via surviving socket re-attaches cleanly
+  const p2=room.core.dispatch('browser_tabs',{});
+  await assert.rejects(()=>p2,/extension_offline/);
+  room.attach(fakeWs);
+  const p3=room.core.dispatch('browser_tabs',{});
+  room.webSocketMessage(fakeWs,new TextEncoder().encode(JSON.stringify({id:sent[1].id,result:{ok:true}})));
+  assert.deepEqual(await p3,{ok:true});
+  room.webSocketError(fakeWs);
+  assert.equal(!!room.core.ext,false);
+  // Case-insensitive Upgrade header passes upgrade check (returns 401 device_auth, not 426 ws_required)
+  const wsReq=await room.fetch(new Request('https://r.example/ext?room=room1234',{headers:{Upgrade:'WebSocket'}}));
+  assert.equal(wsReq.status,401);
+  assert.equal((await wsReq.json()).error,'device_auth');
+});

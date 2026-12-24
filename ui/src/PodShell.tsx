@@ -289,6 +289,7 @@ export default function PodShell(props: PodShellProps) {
                 <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
               </div>
             </>}
+            {props.settingsExtra}
           </section>
 
           <section style={card} aria-label="System checks">
@@ -337,7 +338,6 @@ export default function PodShell(props: PodShellProps) {
             </div>
             <div style={{ marginTop: S.M }}>{body(props.webhook.note)}</div>
           </section>
-          {props.settingsExtra}
           {props.debug && <>
           <section style={card} aria-label="Debug console">
             {title('Debug console')}

@@ -244,24 +244,26 @@ async function connectRelay(){
   try{
     const c=await ensureIdentity(await cfg());
     if(c.mode==='companion'||!c.relay)return;
-    const base=c.relay.replace(/\/$/,'');
-    const reg=await fetch(`${base}/register?room=${c.room}`,{method:'POST',
+    const base=c.relay.trim().replace(/\/+$/,'');
+    const roomParam=encodeURIComponent(c.room);
+    const reg=await fetch(`${base}/register?room=${roomParam}`,{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:c.deviceSecret})});
     if(!reg.ok)throw new Error('relay register '+reg.status);
-    const url=base.replace(/^http/,'ws')+`/ext?room=${c.room}&device=${encodeURIComponent(c.deviceSecret)}`;
-    ws=new WebSocket(url);
-    ws.onopen=()=>{backoff=1000;refreshCapture();};
-    ws.onmessage=async e=>{
+    const url=base.replace(/^http/,'ws')+`/ext?room=${roomParam}&device=${encodeURIComponent(c.deviceSecret)}`;
+    const sock=new WebSocket(url);
+    ws=sock;
+    sock.onopen=()=>{if(ws===sock){backoff=1000;refreshCapture();}};
+    sock.onmessage=async e=>{
       let cmd; try{cmd=JSON.parse(e.data);}catch{return;}
       let out;
       try{ const fresh=await cfg(); if(fresh.paused)throw new Error('paused_by_owner');
         if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
         out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
       }catch(err){ out={id:cmd.id,error:String(err.message||err)}; }
-      try{ws?.send(JSON.stringify(out));}catch{}
+      try{if(ws===sock)sock.send(JSON.stringify(out));}catch{}
     };
-    ws.onclose=()=>{ws=null;setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);};
-    ws.onerror=()=>{try{ws?.close();}catch{}};
+    sock.onclose=()=>{if(ws===sock){ws=null;setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);}};
+    sock.onerror=()=>{try{sock.close();}catch{}};
   }catch(e){
     setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);
   }finally{connecting=false;}

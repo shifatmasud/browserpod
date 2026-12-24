@@ -34,10 +34,20 @@ AI agent ──POST /mcp (Bearer)──▶ your Worker relay ──WSS──▶ 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod)
 
 Cloudflare clones this repo into your account and provisions the Worker +
-Durable Object from `wrangler.toml`. Copy your relay URL:
+Durable Object from `wrangler.toml` (including `workers_dev = true` and
+`new_sqlite_classes` for the free plan). Copy your relay URL:
 `https://browserpod-relay.<your-subdomain>.workers.dev`
-Free plan is enough (Workers 100k requests/day, DO SQLite, WS hibernation;
-idle relay costs nothing). Prefer terminal? `npx wrangler deploy`.
+Verify the deploy responds before connecting the extension:
+
+```sh
+curl -i https://browserpod-relay.<your-subdomain>.workers.dev/health
+# HTTP/2 200 ... {"name":"browserpod-relay","ok":true,"roomRequiredForStatus":true}
+```
+
+A `404` with `error code: 1042` means the Worker has not been deployed in
+your Cloudflare account yet. Free plan is enough (Workers 100k requests/day,
+DO SQLite, WS hibernation; idle relay costs nothing). Prefer terminal?
+`npx wrangler deploy` (or `npm run deploy:relay`).
 
 ### 2. Install the extension
 
@@ -60,9 +70,14 @@ On Home tap **New code**. In your agent (Starfall or any MCP client) add:
 
 ```
 URL:  https://browserpod-relay.<your-subdomain>.workers.dev/mcp?room=<shown in popup>
-Pair: POST /pair {"code":"<6-digit>","name":"my-agent","scopes":["browser:read","browser:control"]}
+Pair: POST https://browserpod-relay.<your-subdomain>.workers.dev/pair?room=<shown in popup>
+      {"code":"<6-digit>","name":"my-agent","scopes":["browser:read","browser:control"]}
       → Bearer token (shown once, stored hashed)
 ```
+
+Pass `?room=<shown in popup>` (or the `x-browserpod-room` header) on `/pair`,
+`/mcp`, and `/health?room=<shown in popup>` (`extensionOnline`). `/health`
+without a room checks only that the Worker itself is deployed.
 
 Codes expire in 5 minutes, work once, and burn after 10 wrong tries.
 `browser:cookies` / `browser:evaluate` are separate opt-in scopes.
