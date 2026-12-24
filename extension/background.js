@@ -96,6 +96,7 @@ async function execIn(tabId,func,args=[],world){
 async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]');
   if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
+async function showPointer(tabId,p){try{await execIn(tabId,pt=>{document.getElementById('browserpod-pointer')?.remove();const d=document.createElement('div');d.id='browserpod-pointer';d.style.cssText=`position:fixed;left:${pt.x}px;top:${pt.y}px;width:28px;height:28px;z-index:2147483647;pointer-events:none;transform:translate(-6px,-3px);transition:all 300ms ease;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);clip-path:path('M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z');background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(234,243,255,.72),rgba(191,217,255,.58));filter:drop-shadow(0 0 6px rgba(77,163,255,.55)) blur(.4px)`;document.documentElement.appendChild(d);setTimeout(()=>d.remove(),1600);},[p]);}catch{}}
 async function mouse(tabId,type,x,y,button='left',clickCount=1){
   await cdp(tabId,'Input.dispatchMouseEvent',{type,x,y,button,clickCount}); }
 // DOM fallback input path (no CDP): untrusted events, isTrusted checks fail.
@@ -174,7 +175,7 @@ const tools={
   async browser_cookies(a){const list=await B.cookies.getAll({url:a.url});
     return list.map(c=>({name:c.name,value:c.value,domain:c.domain,path:c.path,httpOnly:c.httpOnly,secure:c.secure}));},
   async browser_click(a){const t=await activeTab(a.tabId);
-    const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y};
+    const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y}; await showPointer(t.id,p);
     if(hasCdp){await mouse(t.id,'mouseMoved',p.x,p.y);await mouse(t.id,'mousePressed',p.x,p.y);
       await mouse(t.id,'mouseReleased',p.x,p.y);}
     else await domClick(t.id,p);

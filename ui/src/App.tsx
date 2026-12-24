@@ -143,6 +143,12 @@ export default function App() {
       onTest: () => setNotice(webhookUrl ? 'Test notification sent.' : 'Add a URL first, then send a test.'),
       note: webhookUrl ? 'On. Agent events are pushed as they arrive.' : 'Off. Add a URL to push agent events as they arrive.',
     }}
+    setup={{ steps: [
+      { label: 'Companion', ok: !!status, detail: 'Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: 'Extension', ok: online, detail: 'Keep this browser open with the extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Enter the pairing code on the browser consent page.' },
+    ] }}
+    debugLog={[`companion: ${status ? 'online' : 'offline'}`, `extension: ${online ? 'online' : 'offline'}`, `paused: ${paused}`, `clients: ${status?.clients.length ?? 0}`, ...(status?.activity ?? []).map(a => `${a.at} ${a.tool} ${a.scope} ${a.outcome}`)]}
     checks={[
       { label: 'Companion', ok: !!status, detail: 'Start the BrowserPod companion on this computer.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
