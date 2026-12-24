@@ -99,11 +99,19 @@ export default function PodShell(props: PodShellProps) {
     ...getBorder1px(diffusedBorderColor(tone === 'warning' ? p.Warning.Content[1] : p.Success.Content[1], diffusedBorderStrongOpacity)),
     display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L,
   });
+  /* Proximity ladder (Gestalt, token-only reuse): space grows with
+     unrelatedness — pair XS title->body, label S label->value,
+     group L title->content + each divider side, card XL between cards.
+     In-card subgroup distance (L+L around a divider) stays well under
+     cross-card content distance (XL pad + XL gap + XL pad), so grouping
+     never inverts. One rhythm everywhere; no double spacing after a
+     divider (the next label takes top:0, the divider owns the space). */
+  const prox = { pair: S.XS, label: S.S, group: S.L, card: S.XL };
   const title = (s: string) => <h2 style={{ margin: 0, color: p.Base.Content[1], fontFamily: shadeFonts.Readable, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{s}</h2>;
-  const body = (s: string) => <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{s}</p>;
+  const body = (s: string) => <p style={{ margin: `${prox.pair}px 0 0`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{s}</p>;
   const label = (s: string) => <span style={{ color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, letterSpacing: T.Label.L.letterSpacing }}>{s}</span>;
-  const fieldLabel = (s: string) => <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight }}>{s}</div>;
-  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${S.XL}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
+  const fieldLabel = (s: string, top: number = prox.group) => <div style={{ margin: `${top}px 0 ${prox.label}px`, color: p.Base.Content[2], fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight }}>{s}</div>;
+  const divider = <div aria-hidden="true" style={{ height: 0, margin: `${prox.group}px 0`, ...getBorder1pxEdge(diffusedBorderColor(p.Base.Content[1]), 'bottom') }} />;
   // Text actions reuse the exact Shade-DS Button (tertiary), never a
   // raw <button>: same StateLayer hover (Time.3x), no tap highlight.
   const textLink = (text: string, onClick: () => void, color: string = p.Focus.Content[1]) => (
@@ -128,7 +136,7 @@ export default function PodShell(props: PodShellProps) {
 
   return (
     <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: S.L, boxSizing: 'border-box' }}>
-      <div style={{ maxWidth: props.maxWidth ?? (S['14XL'] + S['13XL'] + S['3XL']), width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: S.L, boxSizing: 'border-box' }}>
+      <div style={{ maxWidth: props.maxWidth ?? (S['14XL'] + S['13XL'] + S['3XL']), width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: prox.card, boxSizing: 'border-box' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.S, padding: `${S.S}px 0` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: S.S, minWidth: 0 }}>
             <div style={{ flex: 'none', display: 'flex' }}>{props.icon}</div>
@@ -151,12 +159,12 @@ export default function PodShell(props: PodShellProps) {
           <section style={card} aria-label="Finish setup">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.L }}>{title('Finish setup')}{label(`${props.setup.steps.filter(c=>c.ok).length} of ${props.setup.steps.length} ready`)}</div>
             {body(props.setup.subtitle)}
-            {props.setup.alert && <div style={{ marginTop: S.XL, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
+            {props.setup.alert && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
               <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.alert.title}</div>
               {body(props.setup.alert.body)}
               <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.alert.actionLabel} onClick={props.setup.alert.onAction} /></div>
             </div>}
-            <div style={{ display: 'grid', gap: S.XL, marginTop: S.XL }}>
+            <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
               {props.setup.steps.map((c, i) => i === currentStep ? (
                 <div key={c.label} style={{ background: p.Base.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
@@ -177,7 +185,7 @@ export default function PodShell(props: PodShellProps) {
               ))}
             </div>
           </section>
-          {props.setup.footer && <p style={{ margin: 0, padding: `0 ${S.L}px`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{props.setup.footer}</p>}
+          {props.setup.footer && <p style={{ margin: `-${S.S}px 0 0`, padding: `0 ${S.L}px`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{props.setup.footer}</p>}
           </>}
           {!setupPending && <>
           <section style={banner(paused || props.offline ? 'warning' : 'success')} aria-label="Status">
@@ -204,7 +212,7 @@ export default function PodShell(props: PodShellProps) {
                 {textLink(props.newCodeLabel ?? 'New', props.onNewCode)}
               </div>
             </div>
-            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${S.M}px 0 ${S.S}px` }}>{props.pairingCode}</div>
+            <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${prox.label}px 0 0` }}>{props.pairingCode}</div>
             {body(props.pairingHelper)}
             {props.codeExtra}
             {divider}
@@ -215,12 +223,12 @@ export default function PodShell(props: PodShellProps) {
                 {textLink('Share', props.onShareUrl)}
               </div>
             </div>
-            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.M, overflowWrap: 'anywhere' }}>{props.mcpUrl}</div>
+            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: prox.label, overflowWrap: 'anywhere' }}>{props.mcpUrl}</div>
           </section>
 
           <section style={card} aria-label="Access and protection">
             {title('Access & Protection')}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.XL }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: prox.group }}>
               <div>
                 <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Connected clients</div>
                 {body(`${props.clients.length} connected`)}
@@ -263,9 +271,9 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ marginTop: S.L }}>
               <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
-            <div style={{ marginTop: S.M }}>{body(props.network.helper)}</div>
+            <div style={{ marginTop: prox.pair }}>{body(props.network.helper)}</div>
             {divider}
-            {fieldLabel(props.network.hostnameLabel)}
+            {fieldLabel(props.network.hostnameLabel, 0)}
             <div style={{ display: 'flex', gap: S.M, alignItems: 'stretch' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.network.hostnameLabel} value={props.network.hostname} onChange={e => props.network.onHostname(e.target.value)} />
@@ -274,8 +282,8 @@ export default function PodShell(props: PodShellProps) {
             </div>
             {props.debug && <>
               {divider}
-              {fieldLabel('Diagnostics')}
-              <pre style={{ margin: `${S.M}px 0 0`, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
+              {fieldLabel('Diagnostics', 0)}
+              <pre style={{ margin: 0, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
               <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
                 <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy diagnostics'} onClick={props.debug.onCopyDiagnostics} />
                 <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
@@ -288,7 +296,7 @@ export default function PodShell(props: PodShellProps) {
               {title('System checks')}
               {textLink(`${ready}/${props.checks.length} ready · ${checksOpen ? 'Hide' : 'Show'}`, () => setChecksOpen(!checksOpen), ready === props.checks.length ? p.Success.Content[1] : p.Warning.Content[1])}
             </div>
-            {checksOpen && <div style={{ display: 'grid', gap: S.L, marginTop: S.XL }}>
+            {checksOpen && <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
               {props.checks.map(c => c.ok ? (
                 <div key={c.label} style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
                   <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -338,8 +346,8 @@ export default function PodShell(props: PodShellProps) {
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.promptCopied ? 'Copied' : 'Copy first prompt'} onClick={props.debug.onCopyFirstPrompt} />
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
             </div>
-            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, marginTop: S.XL }}>Recent activity</div>
-            <div style={{ display: 'grid', gap: S.S, marginTop: S.M }}>
+            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, marginTop: prox.group }}>Recent activity</div>
+            <div style={{ display: 'grid', gap: S.S, marginTop: prox.label }}>
               {(props.debug.activity.length ? props.debug.activity : ['No tool calls yet.']).map((line, i) => (
                 <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
               ))}
@@ -347,7 +355,8 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ marginTop: S.L }}>
               <Button variant="destructive" size="M" label="Clear activity" onClick={props.debug.onClearActivity} />
             </div>
-            <div style={{ marginTop: S.XL }}>{toggleRow(props.debug.autoUpdate)}</div>
+            {divider}
+            {toggleRow(props.debug.autoUpdate)}
           </section>
           <section style={card} aria-label={props.debug.reset.title}>
             {title(props.debug.reset.title)}

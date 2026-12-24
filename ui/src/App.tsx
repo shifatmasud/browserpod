@@ -217,10 +217,10 @@ export default function App() {
     ]}
     settingsExtra={<>
       <section style={card} aria-label="Bridge secret">
-        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize }}>Bridge secret</h2>
-        <p style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>From the companion console. It never leaves this browser.</p>
-        <Input ariaLabel="Bridge secret" type="password" value={cfg.secret} placeholder="Bridge secret from companion console"
-          onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
+        <h2 style={{ margin: 0, fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>Bridge secret</h2>
+        <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>From the companion console. It never leaves this browser.</p>
+        <div style={{ marginTop: S.L }}><Input ariaLabel="Bridge secret" type="password" value={cfg.secret} placeholder="Bridge secret from companion console"
+          onChange={e => setCfg({ ...cfg, secret: e.target.value })} /></div>
         <div style={{ marginTop: S.L }}>
           <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Save companion" successLabel="Saved" enableSuccess
             onClick={async () => { const c = { ...cfg, companion: cfg.companion.replace(/\/$/, '') }; setCfg(c); await saveCfg(c); refresh(c); }} />

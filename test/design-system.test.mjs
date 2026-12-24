@@ -8,7 +8,7 @@ test('Shade-DS lint passes and seeded violations are caught', () => {
   assert.match(lint, /design-system lint PASS/);
   const self = execFileSync('node', ['scripts/lint-design-system.mjs', '--self-test'], { encoding: 'utf8' });
   assert.match(self, /self-test PASS/);
-  for (const id of ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight'])
+  for (const id of ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight', 'proximity-divider'])
     assert.ok(self.includes(id), id);
 });
 

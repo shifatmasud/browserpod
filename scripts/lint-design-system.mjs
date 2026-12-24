@@ -38,6 +38,8 @@ const RULES = [
     msg: 'hardcoded spacing/size — use Shade-DS Space/Radius/Height/Type tokens' },
   { id: 'hardcoded-spacing-css', re: /(?:^|[;{]\s*)(?:padding|margin|gap|width|height|font-size|border-radius)\s*:\s*-?[1-9][0-9.]*(?:px|em|rem)/,
     msg: 'hardcoded CSS spacing/size — use var(--shade-*) tokens' },
+  { id: 'proximity-divider', re: /margin:\s*`\$\{S\.(?:XL|2XL|3XL)\}px 0`/,
+    msg: 'proximity inversion — in-card divider side margin must stay <= Space.L (group), under the Space.XL between-card gap; use the prox ladder' },
   { id: 'tap-highlight', re: /(?:-webkit-tap-highlight-color|WebkitTapHighlightColor)\s*:(?!\s*['"]?transparent\b)/,
     msg: 'tap highlight must be transparent (no tap color)' },
 ];
@@ -102,6 +104,16 @@ export function lintRepo(base = root) {
     if (/ease:\s*\[/.test(stripComments(src)))
       violations.push(`${f} [statelayer-token] local ease array duplicates the shared token`);
   }
+  // Proximity invariant (2026-12-24): PodShell owns one prox ladder
+  // pair XS < label S < group L < card XL, divider uses group, page
+  // grid gap uses card — in-card grouping can never invert vs cards.
+  const shell = fs.readFileSync(path.join(base, 'ui/src/PodShell.tsx'), 'utf8');
+  if (!/const prox = \{ pair: S\.XS, label: S\.S, group: S\.L, card: S\.XL \}/.test(shell))
+    violations.push('ui/src/PodShell.tsx [proximity-ladder] prox ladder must be pair:S.XS label:S.S group:S.L card:S.XL');
+  if (!/margin: `\$\{prox\.group\}px 0`/.test(shell))
+    violations.push('ui/src/PodShell.tsx [proximity-divider] divider margin must reuse prox.group');
+  if (!/gap: prox\.card/.test(shell))
+    violations.push('ui/src/PodShell.tsx [proximity-card-gap] page grid gap must reuse prox.card (between cards > in-card divider side)');
   return violations;
 }
 
@@ -110,10 +122,11 @@ function selfTest() {
     // one seeded violation per category — lint MUST catch every one
     `export const Bad = () => <button style={{ color: '#ff0000', padding: 13, border: '1px solid red', WebkitTapHighlightColor: 'rgba(0,0,0,.2)' }}>x</button>;`,
     `export const Bad2 = () => <div style={{ marginTop: '17px', borderTop: '2px solid blue' }} />;`,
+    'export const Bad3 = () => <div style={{ height: 0, margin: `${S.XL}px 0` }} />;',
   ].join('\n');
   const found = lintSource('ui/src/SeededViolation.tsx', seeded);
   const ids = new Set(found.map(v => v.match(/\[([^\]]+)\]/)[1]));
-  const need = ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight'];
+  const need = ['hardcoded-color', 'plain-border', 'hardcoded-spacing', 'raw-button', 'tap-highlight', 'proximity-divider'];
   const missing = need.filter(n => !ids.has(n));
   const clean = lintSource('ui/src/Clean.tsx',
     `export const Ok = () => <Button label="x" style={{ padding: S.L, margin: 0, border: 'none' }} />;`);
@@ -132,6 +145,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.error(`design-system lint FAILED (${violations.length}):\n` + violations.join('\n'));
       process.exit(1);
     }
-    console.log('design-system lint PASS: no hardcoded colors/spacing/borders/raw buttons; StateLayer 300ms easeOut/easeIn shared token; no tap color');
+    console.log('design-system lint PASS: no hardcoded colors/spacing/borders/raw buttons; proximity ladder pair XS<label S<group L<card XL; StateLayer 300ms easeOut/easeIn shared token; no tap color');
   }
 }
