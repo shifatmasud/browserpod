@@ -9,7 +9,7 @@ import readline from 'node:readline';
 import { createServer } from './server.mjs';
 
 console.log = (...a) => console.error(...a); const scopes = (process.env.BROWSERPOD_STDIO_SCOPES || 'browser:read,browser:control').split(',').map(s => s.trim()).filter(Boolean);
-const app = createServer({ pairingCode: process.env.BROWSERPOD_PAIRING_CODE || undefined });
+const app = createServer({ pairingCode: process.env.BROWSERPOD_PAIRING_CODE || undefined, pairingScopes: scopes });
 const addr = await app.listen(Number(process.env.BROWSERPOD_STDIO_PORT || 0), '127.0.0.1');
 const base = 'http://127.0.0.1:' + addr.port;
 const pairRes = await fetch(base + '/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: app.pairingCode(), name: 'stdio', scopes }) });

@@ -14,7 +14,9 @@ async function setup(){
       await fetch(base+'/bridge/result',{method:'POST',headers:{'x-browserpod-bridge':'test-secret','Content-Type':'application/json'},
         body:JSON.stringify({id:cmd.id,result:{ok:true,tool:cmd.tool,echo:cmd.tool==='browser_type'?{typedLength:cmd.args.text.length}:cmd.args}})}); }
   }catch{ await new Promise(r=>setTimeout(r,50)); } } })();
-  const pair=async(scopes)=>{const r=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+  const pair=async(scopes)=>{ // owner approves scopes on the code first (bridge secret)
+    await fetch(base+'/bridge/pairing/rotate',{method:'POST',headers:{'x-browserpod-bridge':'test-secret','Content-Type':'application/json'},body:JSON.stringify({scopes})});
+    const r=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({code:app.pairingCode(),name:'test-agent',scopes})}); return r.json();};
   const rpc=async(token,method,params)=>{const r=await fetch(base+'/mcp',{method:'POST',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,Accept:'application/json, text/event-stream'},
@@ -126,3 +128,9 @@ test('tool catalog covers full control surface',()=>{
     'browser_scroll','browser_snapshot','browser_evaluate','browser_network','browser_console','browser_downloads','browser_cookies'])
     assert.ok(names.includes(n),n);
 });
+
+test('safe default: fresh code is read-only even if agent asks for control',async()=>{
+  const {app,base,close}=await setup();
+  const r=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:app.pairingCode(),name:'greedy',scopes:['browser:control','browser:evaluate']})});
+  const out=await r.json(); assert.deepEqual(out.scopes,['browser:read']); close();});

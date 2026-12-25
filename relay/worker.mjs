@@ -51,7 +51,7 @@ export class BrowserPodRoom{
         return new Response(null,{status:101,webSocket:pair[0]});
       }
       if(u.pathname==='/register')return json(await this.core.registerDevice((await body()).secret||''));
-      if(u.pathname==='/pair/code')return json(await this.core.newPairingCode((await body()).secret||''));
+      if(u.pathname==='/pair/code'){const b=await body();return json(await this.core.newPairingCode(b.secret||'',b.scopes));}
       if(u.pathname==='/pair'){const b=await body();return json(await this.core.pair(b.code,b.name,b.scopes));}
       if(u.pathname==='/revoke'){const b=await body();return json(await this.core.revoke(b.secret||'',b.id));}
       if(u.pathname==='/pause'){const b=await body();return json(await this.core.setPaused(b.secret||'',b.paused));}

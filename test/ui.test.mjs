@@ -6,7 +6,7 @@ test('relay status: owner-only, clients/scopes/activity, no typed text or secret
   const core = new RelayCore({ get: async k => mem.get(k), put: async (k, v) => mem.set(k, v) });
   await assert.rejects(() => core.status('nope'));
   await core.registerDevice('dev-secret');
-  const { code } = await core.newPairingCode('dev-secret');
+  const { code } = await core.newPairingCode('dev-secret', ['browser:read', 'browser:control']);
   assert.match(code, /^\d{6}$/);
   const pair = await core.pair(code, 'agent-a', ['browser:read', 'browser:control']);
   const st = await core.status('dev-secret');

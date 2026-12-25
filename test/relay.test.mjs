@@ -3,7 +3,7 @@ import {RelayCore} from '../relay/relay-core.mjs';
 const mem=()=>{const m=new Map();return{get:async k=>m.get(k),put:async(k,v)=>m.set(k,v)};};
 async function setup(){const core=new RelayCore(mem());
   await core.registerDevice('dev-secret');
-  const {code}=await core.newPairingCode('dev-secret');
+  const {code}=await core.newPairingCode('dev-secret',['browser:read','browser:control']);
   const {token}=await core.pair(code,'starfall',['browser:read','browser:control']);
   return{core,token};}
 test('pairing: code single-use, token scopes',async()=>{const{core,token}=await setup();
@@ -131,3 +131,15 @@ test('worker DO: hibernation webSocketMessage/Close/Error + case-insensitive Upg
   assert.equal(wsReq.status,401);
   assert.equal((await wsReq.json()).error,'device_auth');
 });
+
+test('safe default: no owner-approved scopes = read-only, agent cannot self-grant',async()=>{
+  const core=new RelayCore(mem());await core.registerDevice('s');
+  const {code,scopes}=await core.newPairingCode('s');
+  assert.deepEqual(scopes,['browser:read']);
+  const out=await core.pair(code,'greedy',['browser:control','browser:evaluate','browser:cookies']);
+  assert.deepEqual(out.scopes,['browser:read']);
+  const list=await core.mcp({jsonrpc:'2.0',id:1,method:'tools/list'},out.token);
+  assert.ok(list.result.tools.every(t=>!['browser_click','browser_evaluate','browser_cookies'].includes(t.name)));
+  const {code:c2}=await core.newPairingCode('s',['browser:read','browser:control']);
+  const out2=await core.pair(c2,'ok',['browser:read','browser:control','browser:evaluate']);
+  assert.deepEqual(out2.scopes,['browser:read','browser:control']);});

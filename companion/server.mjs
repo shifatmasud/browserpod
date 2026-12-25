@@ -43,6 +43,12 @@ export function createServer(opts={}){
   const dir=opts.stateDir||process.env.BROWSERPOD_STATE||path.join(process.env.HOME||'.','.browserpod');
   const {s,save}=createState(dir);
   let pairingCode=String(crypto.randomInt(100000,1000000)); let pairFails=0;
+  const ALL_SCOPES=['browser:read','browser:control','browser:evaluate','browser:cookies'];
+  // Owner-approved scopes bound to the current pairing code; read-only until
+  // the owner rotates a code with wider scopes (bridge secret) or the local
+  // owner sets BROWSERPOD_PAIRING_SCOPES / stdio owner scopes at startup.
+  let pairingScopes=(opts.pairingScopes||(process.env.BROWSERPOD_PAIRING_SCOPES||'browser:read').split(',')).map(x=>String(x).trim()).filter(x=>ALL_SCOPES.includes(x));
+  if(!pairingScopes.length)pairingScopes=['browser:read'];
   const bridgeSecret=opts.bridgeSecret||process.env.BROWSERPOD_BRIDGE_SECRET||crypto.randomBytes(24).toString('hex');
   let extOnline=0; const pending=new Map(); let queue=[]; const waiters=[];
   const deliver=cmd=>{ while(waiters.length){ const w=waiters.shift(); if(w(cmd))return; } queue.push(cmd); };
@@ -118,16 +124,18 @@ export function createServer(opts={}){
         return send(res,401,{error:'bad_pairing_code'});}
       pairFails=0;
       if(b.scopes!==undefined&&!Array.isArray(b.scopes))return send(res,400,{error:'scopes_must_be_array'});
-      const scopes=(b.scopes||['browser:read']).filter(x=>['browser:read','browser:control','browser:evaluate','browser:cookies'].includes(x));
+      const requested=(Array.isArray(b.scopes)&&b.scopes.length?b.scopes:['browser:read']).filter(x=>ALL_SCOPES.includes(x));
+      let scopes=requested.filter(x=>pairingScopes.includes(x));
+      if(!scopes.length&&pairingScopes.includes('browser:read'))scopes=['browser:read'];
       const token=crypto.randomBytes(32).toString('hex');
       s.clients.push({id:crypto.randomUUID(),name:String(b.name||'agent').slice(0,60),scopes,tokenHash:sha(token),at:Date.now()});save();
-      pairingCode=String(crypto.randomInt(100000,1000000)); // rotate after every pairing
+      pairingCode=String(crypto.randomInt(100000,1000000)); pairingScopes=['browser:read']; // rotate + reset to read-only after every pairing
       console.log('[browserpod] paired client; new pairing code:',pairingCode);
       return send(res,200,{token,scopes,mcp:'/mcp'});}
     if(u.pathname.startsWith('/bridge/')){
       if(req.headers['x-browserpod-bridge']!==bridgeSecret)return send(res,401,{error:'bridge_auth'});
       extOnline=Date.now();
-    if(u.pathname==='/bridge/pairing/rotate'&&req.method==='POST'){pairingCode=String(crypto.randomInt(100000,1000000));pairFails=0;console.log('[browserpod] pairing code rotated by owner; new code:',pairingCode);return send(res,200,{pairing_code:pairingCode});}
+    if(u.pathname==='/bridge/pairing/rotate'&&req.method==='POST'){const b=await body(req);pairingCode=String(crypto.randomInt(100000,1000000));pairFails=0;const ok=Array.isArray(b?.scopes)?b.scopes.filter(x=>ALL_SCOPES.includes(x)):[];pairingScopes=ok.length?ok:['browser:read'];console.log('[browserpod] pairing code rotated by owner; new code:',pairingCode);return send(res,200,{pairing_code:pairingCode,scopes:pairingScopes});}
       if(u.pathname==='/bridge/poll'){let cmd=queue.shift();
         while(cmd&&!pending.has(cmd.id))cmd=queue.shift(); // drop commands that already timed out
         if(cmd)return send(res,200,cmd);

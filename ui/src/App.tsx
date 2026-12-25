@@ -70,6 +70,8 @@ export default function App() {
   const [notice, setNotice] = useState('');
   const [guard, setGuard] = useState(true);
   const [control, setControl] = useState(true);
+  const [allowControl, setAllowControl] = useState(false); // owner scope approval for next pairing code; read-only default
+  const pairingScopes = allowControl ? ['browser:read', 'browser:control'] : ['browser:read'];
   const [keepAwake, setKeepAwake] = useState(true);
   const [network, setNetwork] = useState('relay');
   const isCompanion = cfg.mode === 'companion';
@@ -96,7 +98,7 @@ export default function App() {
       await relayPost(id, '/register');
       const st = await relayPost(id, '/status'); setStatus(st);
       if (!st.clients.length && !pairingCode) {
-        const j = await relayPost(id, '/pair/code'); setPairingCode(j.code);
+        const j = await relayPost(id, '/pair/code', { scopes: ['browser:read'] }); setPairingCode(j.code);
       }
       if (st.paused !== id.paused) { setCfg({ ...id, paused: st.paused }); saveCfg({ paused: st.paused }); }
       return true;
@@ -128,11 +130,11 @@ export default function App() {
     if (mock) { setPairingCode(String(Math.floor(100000 + Math.random() * 900000))); setNotice('New pairing code ready.'); return; }
     try {
       if (isCompanion) {
-        const j = await companionFetch(cfg, '/bridge/pairing/rotate', {});
+        const j = await companionFetch(cfg, '/bridge/pairing/rotate', { scopes: pairingScopes });
         setPairingCode(j.pairing_code);
       } else {
         const id = await ensureIdentity(cfg); setCfg(id);
-        const j = await relayPost(id, '/pair/code');
+        const j = await relayPost(id, '/pair/code', { scopes: pairingScopes });
         setPairingCode(j.code);
       }
       setNotice('New pairing code ready. It works once, for 5 minutes.');
@@ -187,9 +189,14 @@ export default function App() {
     onPauseToggle={() => setPaused(!paused)}
     alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: () => { refresh(); setNotice('Checked again. Keep this browser open with the extension enabled.'); } } : undefined}
     pairingCode={pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
-    pairingHelper="Give this code to your agent within 5 minutes. Each code works once."
+    pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
     codeCopied={copied === 'code'} onCopyCode={() => pairingCode && copy('code', pairingCode)}
     onNewCode={newPairingCode}
+    homeExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>Next code: {allowControl ? 'read + control' : 'read only'}</span>
+      <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
+        onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />
+    </div>}
     mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => copy('url', mcpUrl)}
     onShareUrl={async () => { try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
     agentPrompt={{
@@ -198,7 +205,7 @@ export default function App() {
       copied: copied === 'prompt',
       onCopy: () => copy('prompt', (status?.clients.length ?? 0) > 0
         ? agentFirstPrompt({ device: 'my browser', pod: 'BrowserPod', statusTool: 'browser_status', demo: 'current tab snapshot' })
-        : agentSetupPrompt({ device: 'my browser', pod: 'BrowserPod', url: mcpUrl, pairUrl: mcpUrl.replace('/mcp', '/pair'), scopes: 'browser:read browser:control', statusTool: 'browser_status' })),
+        : agentSetupPrompt({ device: 'my browser', pod: 'BrowserPod', url: mcpUrl, pairUrl: mcpUrl.replace('/mcp', '/pair'), scopes: pairingScopes.join(' '), statusTool: 'browser_status' })),
     }}
     clients={(status?.clients ?? []).map(c => ({ id: c.id, name: c.name, meta: `Paired · ${c.scopes.join(' · ')}` }))}
     onRevoke={c => revoke(c.id)} onRevokeAll={() => revoke()}

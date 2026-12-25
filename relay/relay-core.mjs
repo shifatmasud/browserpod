@@ -31,14 +31,20 @@ export class RelayCore{
     s.deviceHash=h;await this.save(s);return{ok:true};}
   async deviceOk(secret){const s=await this.state();
     return !!s.deviceHash&&eq(s.deviceHash,await sha256hex(secret||''));}
-  async newPairingCode(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
+  // Owner approves scopes when minting the code (device secret required);
+  // default is read-only. The agent can never grant itself more at /pair.
+  async newPairingCode(secret,scopes){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();const code=String(100000+Math.floor(Math.random()*900000));
-    s.pair={codeHash:await sha256hex(code),exp:this.now()+5*60_000};this.pairFails=0;await this.save(s);
-    return{code,expiresInSec:300};}
+    const approved=(Array.isArray(scopes)?scopes:['browser:read']).filter(x=>SCOPES.includes(x));
+    s.pair={codeHash:await sha256hex(code),exp:this.now()+5*60_000,scopes:approved.length?approved:['browser:read']};this.pairFails=0;await this.save(s);
+    return{code,expiresInSec:300,scopes:s.pair.scopes};}
   async pair(code,name,scopes){const s=await this.state();
     const ok=s.pair&&this.now()<s.pair.exp&&eq(s.pair.codeHash,await sha256hex(String(code||'')));
     if(!ok){if(++this.pairFails>=10){s.pair=null;await this.save(s);}throw new Error('bad_pairing_code');}
-    const granted=(Array.isArray(scopes)?scopes:['browser:read']).filter(x=>SCOPES.includes(x));
+    const approved=Array.isArray(s.pair.scopes)&&s.pair.scopes.length?s.pair.scopes:['browser:read'];
+    const requested=(Array.isArray(scopes)&&scopes.length?scopes:['browser:read']).filter(x=>SCOPES.includes(x));
+    let granted=requested.filter(x=>approved.includes(x));
+    if(!granted.length&&approved.includes('browser:read'))granted=['browser:read'];
     const token=rand(32);
     s.clients.push({id:rand(8),name:String(name||'agent').slice(0,60),scopes:granted,tokenHash:await sha256hex(token),at:this.now()});
     s.pair=null;await this.save(s);return{token,scopes:granted};}
