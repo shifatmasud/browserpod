@@ -192,7 +192,7 @@ export default function App() {
     pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
     codeCopied={copied === 'code'} onCopyCode={() => pairingCode && copy('code', pairingCode)}
     onNewCode={newPairingCode}
-    homeExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', flexWrap: 'wrap' }}>
+    codeExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', flexWrap: 'wrap', marginTop: S.L }}>
       <span style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>Next code: {allowControl ? 'read + control' : 'read only'}</span>
       <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
         onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />

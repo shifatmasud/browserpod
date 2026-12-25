@@ -247,7 +247,7 @@ export default function PodShell(props: PodShellProps) {
                 {textLink('Share', props.onShareUrl)}
               </div>
             </div>
-            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: prox.label, overflowWrap: 'anywhere' }}>{props.mcpUrl}</div>
+            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: prox.label, overflowWrap: 'break-word', wordBreak: 'normal' }}>{props.mcpUrl.split(/(?<=[/?&=._-])/).flatMap((seg,i)=>(i?[<wbr key={i}/>,seg]:[seg]))}</div>
             {props.agentPrompt && <div style={{ marginTop: prox.group }}>
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.agentPrompt.copied ? 'Copied' : props.agentPrompt.label} onClick={props.agentPrompt.onCopy} />
               {body(props.agentPrompt.hint)}
