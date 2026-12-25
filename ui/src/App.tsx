@@ -169,6 +169,7 @@ export default function App() {
   const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : '—';
   const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: one tap, approve in Cloudflare, done.'); };
 
+  const saveNetwork = async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const { ok } = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Your pairing code is below.'); };
   // 1 tap, zero copy-paste: entry worker provisions the relay into the
   // user's own Cloudflare account via OAuth; extension polls the one-time
   // result with its secret nonce and auto-saves. Manual link stays in Settings.
