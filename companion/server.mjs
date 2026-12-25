@@ -4,6 +4,7 @@
 import http from 'node:http'; import https from 'node:https';
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {createSentry,sentryDsn} from '../shared/sentry.mjs';
 
 const _tab={type:'number'}; const _url={type:'string',format:'uri'}; const _ref={type:'string'}; export const TOOL_SCHEMAS={  browser_status:{type:'object',properties:{},additionalProperties:true},  browser_tabs:{type:'object',properties:{},additionalProperties:true},  browser_snapshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_screenshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_console:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_network:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_downloads:{type:'object',properties:{},additionalProperties:true},  browser_cookies:{type:'object',properties:{url:_url},required:['url'],additionalProperties:true},  browser_navigate:{type:'object',properties:{tabId:_tab,url:_url},required:['url'],additionalProperties:true},  browser_tab_new:{type:'object',properties:{url:_url},additionalProperties:true},  browser_tab_close:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_tab_focus:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_click:{type:'object',properties:{tabId:_tab,ref:_ref,x:{type:'number'},y:{type:'number'}},additionalProperties:true},  browser_type:{type:'object',properties:{tabId:_tab,ref:_ref,text:{type:'string'},submit:{type:'boolean'}},required:['text'],additionalProperties:true},  browser_key:{type:'object',properties:{tabId:_tab,key:{type:'string'}},required:['key'],additionalProperties:true},  browser_scroll:{type:'object',properties:{tabId:_tab,ref:_ref,dy:{type:'number'}},additionalProperties:true},  browser_wait:{type:'object',properties:{tabId:_tab,ms:{type:'number'},text:{type:'string'}},additionalProperties:true},  browser_evaluate:{type:'object',properties:{tabId:_tab,script:{type:'string'}},required:['script'],additionalProperties:true}, }; export const TOOLS = [
  ['browser_status','browser:read','Extension connected?, paused?, tab count, recent activity (typed text never recorded)'],
@@ -38,6 +39,7 @@ export function createState(dir){
   return {s,save,file};
 }
 export function createServer(opts={}){
+  const sentry=opts.sentry||createSentry({dsn:sentryDsn(process.env)});
   const dir=opts.stateDir||process.env.BROWSERPOD_STATE||path.join(process.env.HOME||'.','.browserpod');
   const {s,save}=createState(dir);
   let pairingCode=String(crypto.randomInt(100000,1000000)); let pairFails=0;
@@ -150,7 +152,7 @@ if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, 
           clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),
           activity:s.activity.slice(0,20).map(a=>({at:a.at,tool:a.tool,scope:a.scope,outcome:a.outcome,
             ...(a.textLength!==undefined?{textLength:a.textLength}:{})})),
-          sentry:{configured:!!process.env.SENTRY_DSN}});}
+          sentry:{configured:sentry.configured}});}
     }
 if(u.pathname==='/mcp'){
       if(req.method==='GET')return send(res,405,{error:'no server-initiated stream; POST JSON-RPC'});
@@ -166,7 +168,7 @@ if(u.pathname==='/mcp'){
     return send(res,404,{error:'not found'});
   };
   const guarded=(req,res)=>{handler(req,res).catch(e=>{
-    console.error('[browserpod] request handler error:',e);
+    console.error('[browserpod] request handler error:',e);sentry.capture(e,{tool:'handler'});
     if(res.headersSent){res.destroy();return}
     try{send(res,500,{error:'internal_error'})}catch{}
   })};

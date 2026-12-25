@@ -1,6 +1,7 @@
 // BrowserPod Worker relay core — transport-agnostic; default path, companion stays optional.
 // One Durable Object per owner device. Extension holds outbound WSS;
 // agents POST MCP JSON-RPC with Bearer token obtained via pairing code.
+import {createSentry} from '../shared/sentry.mjs';
 const enc=new TextEncoder();
 export async function sha256hex(s){const b=await crypto.subtle.digest('SHA-256',enc.encode(s));
   return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -20,7 +21,7 @@ const eq=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.lengt
 
 export class RelayCore{
   // store: {get(k),put(k,v)} async KV (DO storage in prod, Map in tests)
-  constructor(store,{now=()=>Date.now(),timeoutMs=30000}={}){this.store=store;this.now=now;this.timeoutMs=timeoutMs;
+  constructor(store,{now=()=>Date.now(),timeoutMs=30000,sentry=null,sentryDsn=''}={}){this.store=store;this.now=now;this.timeoutMs=timeoutMs;this.sentry=sentry||createSentry({dsn:sentryDsn});
     this.ext=null;this.pending=new Map();this.pairFails=0;}
   async state(){return (await this.store.get('state'))||{deviceHash:null,clients:[],paused:false,activity:[],pair:null};}
   async save(s){await this.store.put('state',s);}
@@ -50,7 +51,7 @@ export class RelayCore{
     const s=await this.state();
     return{version:'0.2.0',paused:s.paused,extensionOnline:!!this.ext,
       clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes})),
-      activity:s.activity,sentry:{configured:false}};}
+      activity:s.activity,sentry:{configured:this.sentry.configured}};}
   async clearActivity(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();s.activity=[];await this.save(s);return{activity:0};}
   async setPaused(secret,paused){if(!await this.deviceOk(secret))throw new Error('device_auth');
@@ -85,7 +86,7 @@ export class RelayCore{
         const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:'image/png'},
           {type:'text',text:JSON.stringify({...out,__image:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
         return reply({content,isError:false});
-      }catch(e){s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'error'},...s.activity].slice(0,200);
+      }catch(e){this.sentry.capture(e,{tool:name});s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'error'},...s.activity].slice(0,200);
         await this.save(s);
         return reply({content:[{type:'text',text:String(e.message||e)}],isError:true});}}
     return err(-32601,'method not found '+msg.method);}

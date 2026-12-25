@@ -12,9 +12,9 @@ const ROOM_RE=/^[a-zA-Z0-9-]{8,64}$/;
 const json=(o,status=200)=>Response.json(o,{status,headers:CORS});
 const decoder=new TextDecoder();
 export class BrowserPodRoom{
-  constructor(state){
+  constructor(state,env={}){this.env=env;
     this.state=state;
-    this.core=new RelayCore({get:k=>state.storage.get(k),put:(k,v)=>state.storage.put(k,v)});
+    this.core=new RelayCore({get:k=>state.storage.get(k),put:(k,v)=>state.storage.put(k,v)},{sentryDsn:env.BROWSERPOD_SENTRY_DSN||env.SENTRY_DSN||''});
     this.activeWs=null;
     this.activeDetach=null;
     // Hibernation: re-attach surviving accepted socket after DO eviction.
