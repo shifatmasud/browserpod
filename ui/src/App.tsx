@@ -73,15 +73,15 @@ export default function App() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [resetArmed, setResetArmed] = useState(false);
 
-  const refresh = useCallback(async (c = cfg): Promise<boolean> => {
+  const refresh = useCallback(async (c = cfg): Promise<{ ok: boolean; online: boolean }> => {
     try {
       if (c.mode === 'companion') {
         const st = await companionFetch(c, '/bridge/status'); setStatus(st);
         if (st.pairing_code) setPairingCode(st.pairing_code);
         if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
-        return true;
+        return { ok: true, online: !!st.extensionOnline };
       }
-      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('No relay yet. Open Settings, then Network, tap Add free relay.'); return false; }
+      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('No relay yet. Tap Add free relay on the setup card.'); return { ok: false, online: false }; }
       const id = await ensureIdentity({ ...c, relay: cleanUrl(c.relay) });
       if (id !== c) setCfg(id);
       await relayPost(id, '/register');
@@ -90,8 +90,8 @@ export default function App() {
         const j = await relayPost(id, '/pair/code', { scopes: pairingScopes }); setPairingCode(j.code);
       }
       if (st.paused !== id.paused) { setCfg({ ...id, paused: st.paused }); saveCfg({ paused: st.paused }); }
-      return true;
-    } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Local app is offline. Start it, then refresh.' : 'Relay is not answering. Check the relay link in Settings.') : e.message); return false; }
+      return { ok: true, online: !!st.extensionOnline };
+    } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Local app is offline. Start it, then refresh.' : 'Relay is not answering. Check the relay link in Settings.') : e.message); return { ok: false, online: false }; }
   }, [cfg, pairingCode, allowControl]);
 
   useEffect(() => { loadCfg().then(c => { setCfg(c); setGuard(c.guard !== false); setControl(c.control !== false); setKeepAwake(c.keepAwake !== false); setAutoUpdate(c.autoUpdate !== false); setWebhookUrl(c.webhookUrl || ''); setWebhookSecret(c.webhookSecret || ''); setWebhookApps(c.webhookApps || ''); setWebhookSaved(c.webhookUrl || ''); setNetwork(c.mode || 'relay'); const m = (params.get('theme') || c.theme) === 'light' ? 'light' : 'dark'; setMode(m); applyShadeTokens(document.documentElement, m); refresh(c); }); }, []);
@@ -163,7 +163,22 @@ export default function App() {
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
-  const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : cleanUrl(cfg.relay) ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : 'Add your free relay first (Settings)';
+  const hasMcpUrl = isCompanion ? !!cleanUrl(cfg.companion) : !!(cleanUrl(cfg.relay) && cfg.room);
+  const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : 'Add your free relay first (Settings)';
+  const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: tap Add free relay, paste its link, then Save & connect.'); };
+
+  const openRelayDeploy = () => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank');
+  const saveNetwork = async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const { ok } = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Your pairing code is below.'); };
+  const relaySetup = <div>
+    <Button variant="primary" size="L" label="Add free relay (one tap)" onClick={openRelayDeploy} />
+    <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Relay link</div>
+    <Input style={{ boxSizing: 'border-box' }} ariaLabel="Relay link" value={cfg.relay} placeholder="Paste the relay link Cloudflare gives you"
+      onChange={e => setCfg({ ...cfg, relay: e.target.value })} />
+    <div style={{ marginTop: S.L }}>
+      <Button variant="primary" size="L" label={status ? 'Save & reconnect' : 'Save & connect'} onClick={saveNetwork} />
+    </div>
+    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here. There is nothing else to copy.</p>
+  </div>;
 
   return <PodShell
     name="BrowserPod"
@@ -172,23 +187,23 @@ export default function App() {
     page={page} onPage={setPage} paused={paused} offline={!online} notice={notice} maxWidth={isOptions ? S['14XL'] + S['13XL'] + S['10XL'] + S['8XL'] + S['3XL'] : S['14XL'] + S['13XL'] + S['3XL']}
     pauseBody={paused ? 'Your agent cannot use this browser until you resume.' : online ? 'Your agent can use this browser with the access you gave it.' : 'Relay or extension is offline. Add your free relay, paste its link in Settings, and keep this browser open.'}
     onPauseToggle={() => setPaused(!paused)}
-    alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: () => { refresh(); setNotice('Checked again. Keep this browser open with the extension enabled.'); } } : undefined}
+    alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? 'Extension is online now.' : 'Still offline. Keep this browser open with the extension enabled.'); } } : undefined}
     pairingCode={pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
     pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
-    codeCopied={copied === 'code'} onCopyCode={() => pairingCode && copy('code', pairingCode)}
+    codeCopied={copied === 'code'} onCopyCode={() => pairingCode ? copy('code', pairingCode) : needRelayFirst()}
     onNewCode={newPairingCode}
     accessExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
       <div><div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Next code access</div><p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{allowControl ? 'Read + write (full access, default): your agent can click and type.' : 'Read only: your agent can see pages, not click or type.'}</p></div>
       <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
         onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />
     </div>}
-    mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => copy('url', mcpUrl)}
-    onShareUrl={async () => { try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
+    mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => hasMcpUrl ? copy('url', mcpUrl) : needRelayFirst()}
+    onShareUrl={async () => { if (!hasMcpUrl) { needRelayFirst(); return; } try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
     agentPrompt={{
       hint: agentPromptHint((status?.clients.length ?? 0) > 0, false),
       label: (status?.clients.length ?? 0) > 0 ? 'Copy first prompt' : 'Copy setup prompt',
       copied: copied === 'prompt',
-      onCopy: () => copy('prompt', (status?.clients.length ?? 0) > 0
+      onCopy: () => (status?.clients.length ?? 0) === 0 && !hasMcpUrl ? needRelayFirst() : copy('prompt', (status?.clients.length ?? 0) > 0
         ? agentFirstPrompt({ device: 'my browser', pod: 'BrowserPod', statusTool: 'browser_status', demo: 'current tab snapshot' })
         : agentSetupPrompt({ device: 'my browser', pod: 'BrowserPod', url: mcpUrl, pairUrl: mcpUrl.replace('/mcp', '/pair'), scopes: pairingScopes.join(' '), statusTool: 'browser_status' })),
     }}
@@ -196,7 +211,7 @@ export default function App() {
     onRevoke={c => revoke(c.id)} onRevokeAll={() => revoke()}
     guard={{ label: 'Protect sensitive pages', body: 'Blocks banking, login codes, password managers, and wallets. Extra access stays off unless you allow it.', on: guard, onToggle: () => { const v = !guard; setGuard(v); saveCfg({ guard: v }); } }}
     control={{ label: 'Control indicator', body: 'Shows a badge on the BrowserPod icon while an agent is in control.', on: control, onToggle: () => { const v = !control; setControl(v); saveCfg({ control: v }); } }}
-    screenshots={{ label: 'Screenshots', body: 'Nothing is captured until your agent asks. Pausing turns this off. Typed text is never saved.', actionLabel: 'Check capture', onAction: () => { refresh(); setNotice(online ? 'Capture ready: relay and extension online.' : 'Capture needs the relay and extension online.'); } }}
+    screenshots={{ label: 'Screenshots', body: 'Nothing is captured until your agent asks. Pausing turns this off. Typed text is never saved.', actionLabel: isCompanion ? 'Check local app' : 'Check relay', onAction: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? 'Ready: relay and extension online. Screenshots happen only when your agent asks.' : 'Not ready yet. Screenshots need the relay and extension online.'); } }}
     network={{
       value: network,
       options: [{ id: 'relay', title: 'Cloudflare Relay' }, { id: 'companion', title: 'Local Companion' }],
@@ -206,7 +221,7 @@ export default function App() {
       hostname: isCompanion ? cfg.companion : cfg.relay,
       onHostname: v => setCfg(isCompanion ? { ...cfg, companion: v } : { ...cfg, relay: v }),
       saveLabel: status ? 'Save & reconnect' : 'Save & connect',
-      onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const ok = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Go to Home for your pairing code.'); },
+      onSaveHostname: saveNetwork,
     }}
     keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => { const v = !keepAwake; setKeepAwake(v); saveCfg({ keepAwake: v }); } }}
     webhook={{
@@ -215,6 +230,8 @@ export default function App() {
       url: webhookUrl, secret: webhookSecret, apps: webhookApps,
       onUrl: setWebhookUrl, onSecret: setWebhookSecret, onApps: setWebhookApps,
       note: 'Your link can use this key to check an alert really came from BrowserPod.',
+      appsLabel: 'Tool filter (optional)', appsPlaceholder: 'browser_click, browser_type',
+      appsHint: 'Leave blank to send alerts for every tool.',
       onSave: () => { const u = webhookUrl.trim(); setWebhookSaved(u); saveCfg({ webhookUrl: u, webhookSecret, webhookApps }); setNotice(u ? 'Activity alerts on. Send a test to check your link.' : 'Activity alerts off.'); },
       onTest: async () => { if (!webhookSaved) { setNotice('Add an alert link and Save first. Then send a test.'); return; } try { const r = await fetch(webhookSaved, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(webhookSecret ? { 'x-browserpod-secret': webhookSecret } : {}) }, body: JSON.stringify({ tool: 'test', outcome: 'ok', at: new Date().toISOString() }) }); setNotice(r.ok ? 'Test alert sent to your link.' : 'Your link answered ' + r.status + '. Check it and Save again.'); } catch { setNotice('Could not reach your alert link. Check it and Save again.'); } },
     }}
@@ -223,15 +240,15 @@ export default function App() {
       canSkip: true, onContinue: () => setSetupSkipped(true),
       restricted: !status ? {
         title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
-        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'Open Settings, then Network. Tap Add free relay, paste the link Cloudflare gives you, tap Save & connect, then come back here.',
-        actionLabel: 'Check again', onAction: () => refresh(),
+        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'One tap below adds your free relay on your own Cloudflare account. Then paste its link in the Relay step and Save & connect — all on this card.',
+        actionLabel: isCompanion ? 'Check again' : 'Add free relay (one tap)', onAction: isCompanion ? () => refresh() : openRelayDeploy,
       } : undefined,
     }}
     debug={{
       diagnostics,
       copied: copied === 'diagnostics', onCopyDiagnostics: () => copy('diagnostics', diagnostics),
       checkLabel: isCompanion ? 'Test local app' : 'Test relay',
-      onCheck: () => { refresh(); setNotice(online ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
+      onCheck: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
     }}
     settingsAfter={<>
       <section style={card} aria-label="Recent activity">
@@ -260,7 +277,7 @@ export default function App() {
       </section>
     </>}
     checks={[
-      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay in Network, paste its link, then Save.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay, paste its link, then Save & connect.', actionLabel: 'Check again', onAction: () => refresh(), extra: isCompanion ? undefined : relaySetup },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
         extra: <div>
@@ -283,7 +300,7 @@ export default function App() {
           <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Add your free relay. It runs on your own Cloudflare account.</p>
           <div style={{ marginTop: S.S, display: 'flex', gap: S.M, flexWrap: 'wrap' }}>
             <Button variant="primary" size="L" label="Add free relay (one tap)"
-              onClick={() => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank')} />
+              onClick={openRelayDeploy} />
             <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
               onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
           </div>

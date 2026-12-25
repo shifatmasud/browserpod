@@ -36,6 +36,33 @@ test('extension ships React popup + options built from Shade-DS ui source', () =
   assert.ok(app.includes("flexWrap: 'nowrap'"), 'Live one row');
 });
 
+test('webhook filter is honestly tools, MCP copy never copies placeholder, checks await fresh state', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  const shell = fs.readFileSync(new URL('../ui/src/PodShell.tsx', import.meta.url), 'utf8');
+  // Backend filters cmd.tool, so BrowserPod adapter copy must say tools, not sites.
+  assert.ok(app.includes("appsLabel: 'Tool filter (optional)'"));
+  assert.ok(app.includes("appsPlaceholder: 'browser_click, browser_type'"));
+  assert.ok(app.includes("appsHint: 'Leave blank to send alerts for every tool.'"));
+  assert.ok(shell.includes('props.webhook.appsLabel'));
+  // Placeholder text is display-only: copy/share/setup-prompt guarded by a real URL.
+  assert.ok(app.includes('const hasMcpUrl'));
+  assert.ok(app.includes('needRelayFirst'));
+  assert.ok(!app.includes("onCopyUrl={() => copy('url', mcpUrl)}"));
+  // Check/Test notices come from the awaited refresh result, never stale online.
+  assert.ok(app.includes('const { online: freshOnline } = await refresh()'));
+  assert.ok(!app.includes("refresh(); setNotice(online"));
+  assert.ok(!app.includes("'Check capture'"), 'no fake capture check');
+});
+
+test('relay setup lives on homepage setup card, one tap, not Settings only', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(app.includes('const relaySetup ='), 'home setup relay block');
+  assert.ok(app.includes('extra: isCompanion ? undefined : relaySetup'), 'relay check step carries setup');
+  assert.ok(app.includes("actionLabel: isCompanion ? 'Check again' : 'Add free relay (one tap)'"), 'restricted box one-tap, not Check again to Settings');
+  assert.ok(!app.includes('Open Settings, then Network. Tap Add free relay'), 'no Settings-only relay instruction');
+  assert.ok(app.includes('const saveNetwork ='), 'one save handler reused Home + Settings');
+});
+
 test('first relay code uses full-access pairing scopes, never hardcoded read-only', () => {
   const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
   assert.ok(!app.includes("/pair/code', { scopes: ['browser:read'] }"), 'auto-mint must not hardcode read-only');

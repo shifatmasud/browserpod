@@ -97,7 +97,7 @@ export type PodShellProps = {
     onUrl: (v: string) => void; onSecret: (v: string) => void; onApps: (v: string) => void;
     onSave: () => void; onTest: () => void; note: string;
     /* Platform adapter copy; defaults are the DroidPod wording. */
-    appsPlaceholder?: string; appsHint?: string; secretPlaceholder?: string;
+    appsLabel?: string; appsPlaceholder?: string; appsHint?: string; secretPlaceholder?: string;
   };
   checks: PodCheck[];
   /* One setup first screen, identical across pods: shown until
@@ -352,8 +352,8 @@ export default function PodShell(props: PodShellProps) {
             {fieldLabel('Safety key (optional)')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder={props.webhook.secretPlaceholder ?? 'Optional'} onChange={e => props.webhook.onSecret(e.target.value)} />
             <div style={{ marginTop: S.XS }}>{body(props.webhook.note)}</div>
-            {fieldLabel('Site filter (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder={props.webhook.appsPlaceholder ?? 'web.whatsapp.com, mail.google.com'} onChange={e => props.webhook.onApps(e.target.value)} />
+            {fieldLabel(props.webhook.appsLabel ?? 'Site filter (optional)')}
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.webhook.appsLabel ?? 'Site filter'} value={props.webhook.apps} placeholder={props.webhook.appsPlaceholder ?? 'web.whatsapp.com, mail.google.com'} onChange={e => props.webhook.onApps(e.target.value)} />
             <div style={{ marginTop: S.XS }}>{body(props.webhook.appsHint ?? 'Leave blank to send alerts for every allowed site.')}</div>
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
