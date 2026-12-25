@@ -103,7 +103,7 @@ export type PodShellProps = {
   /* One setup first screen, identical across pods: shown until
      every check passes or the owner continues. Steps are `checks`. */
   setup?: { intro: string; canSkip: boolean; onContinue: () => void;
-    restricted?: { title: string; body: string; actionLabel: string; onAction: () => void };
+    restricted?: { title: string; body: string; actionLabel?: string; onAction?: () => void };
     tailnetHint?: { text: string; onClick: () => void } };
   settingsExtra?: React.ReactNode;
   /* Diagnostics only (shared shape); platform debug extras and
@@ -190,7 +190,7 @@ export default function PodShell(props: PodShellProps) {
             {props.setup.restricted && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
               <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.restricted.title}</div>
               {body(props.setup.restricted.body)}
-              <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.restricted.actionLabel} onClick={props.setup.restricted.onAction} /></div>
+              {props.setup.restricted.actionLabel && props.setup.restricted.onAction && <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.restricted.actionLabel} onClick={props.setup.restricted.onAction} /></div>}
             </div>}
             <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
               {props.checks.map((c, i) => i === currentStep ? (
