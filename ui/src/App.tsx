@@ -164,7 +164,7 @@ export default function App() {
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
   const hasMcpUrl = isCompanion ? !!cleanUrl(cfg.companion) : !!(cleanUrl(cfg.relay) && cfg.room);
-  const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : 'Add your free relay first (Settings)';
+  const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : '—';
   const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: tap Add free relay, paste its link, then Save & connect.'); };
 
   const openRelayDeploy = () => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank');
@@ -185,7 +185,7 @@ export default function App() {
     icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={S.XL + S.XS} height={S.XL + S.XS} style={{borderRadius:R.M,display:'block'}} />}
     mode={mode} onToggleMode={() => { const m = mode === 'dark' ? 'light' : 'dark'; setMode(m); saveCfg({ theme: m }); }}
     page={page} onPage={setPage} paused={paused} offline={!online} notice={notice} maxWidth={isOptions ? S['14XL'] + S['13XL'] + S['10XL'] + S['8XL'] + S['3XL'] : S['14XL'] + S['13XL'] + S['3XL']}
-    pauseBody={paused ? 'Your agent cannot use this browser until you resume.' : online ? 'Your agent can use this browser with the access you gave it.' : 'Relay or extension is offline. Add your free relay, paste its link in Settings, and keep this browser open.'}
+    pauseBody={paused ? 'Your agent cannot use this browser until you resume.' : online ? 'Your agent can use this browser with the access you gave it.' : 'Relay or extension is offline. Add your free relay on the setup card and keep this browser open.'}
     onPauseToggle={() => setPaused(!paused)}
     alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? 'Extension is online now.' : 'Still offline. Keep this browser open with the extension enabled.'); } } : undefined}
     pairingCode={pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
@@ -240,8 +240,7 @@ export default function App() {
       canSkip: true, onContinue: () => setSetupSkipped(true),
       restricted: !status ? {
         title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
-        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'One tap below adds your free relay on your own Cloudflare account. Then paste its link in the Relay step and Save & connect — all on this card.',
-        actionLabel: isCompanion ? 'Check again' : 'Add free relay (one tap)', onAction: isCompanion ? () => refresh() : openRelayDeploy,
+        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it — this card checks itself.' : 'Tap Add free relay in the Relay step below, paste its link, then Save & connect — all on this card, no page switch.',
       } : undefined,
     }}
     debug={{
@@ -277,8 +276,8 @@ export default function App() {
       </section>
     </>}
     checks={[
-      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay, paste its link, then Save & connect.', actionLabel: 'Check again', onAction: () => refresh(), extra: isCompanion ? undefined : relaySetup },
-      { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay, paste its link, then Save & connect.', extra: isCompanion ? undefined : relaySetup },
+      { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled. This card checks itself.' },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
         extra: <div>
           <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
@@ -297,15 +296,11 @@ export default function App() {
               onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
           </div>
         </> : <>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Add your free relay. It runs on your own Cloudflare account.</p>
-          <div style={{ marginTop: S.S, display: 'flex', gap: S.M, flexWrap: 'wrap' }}>
-            <Button variant="primary" size="L" label="Add free relay (one tap)"
-              onClick={openRelayDeploy} />
+          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Relay setup lives on the Home setup card — one Add free relay button there. Here you can change the relay link above and Save.</p>
+          <div style={{ marginTop: S.L }}>
             <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
               onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
           </div>
-          <p style={{ margin: `${S.L}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste the relay link Cloudflare gives you below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
         </>}
         {isCompanion ? (
       <div aria-label="Local app key">
