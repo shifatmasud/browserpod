@@ -10,7 +10,7 @@
 const B=globalThis.browser||chrome;
 const hasCdp=typeof B.debugger?.attach==='function';
 const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
-async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false});}
+async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false,guard:true,control:true,keepAwake:true,autoUpdate:true,webhookUrl:'',webhookSecret:'',webhookApps:''});}
 // console/network capture only while configured and not paused - same outcome
 // as Chrome's capture-while-attached model, but explicit and uniform, so pause
 // means pause in both browsers. Fails closed until the first storage read.
@@ -239,6 +239,39 @@ async function ensureIdentity(c){
   await B.storage.local.set({room:c.room,deviceSecret:c.deviceSecret});
   return c;
 }
+
+// Owner toggles, backend-real: guard / indicator / keep-awake / webhook.
+const SENSITIVE=/(bank|wallet|password|passwd|login|signin|sign-in|otp|2fa|vault|checkout|payment)/i;
+async function runTool(cmd){
+  const c=await cfg(); if(c.paused)throw new Error('paused_by_owner');
+  if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
+  if(c.guard && cmd.tool!=='browser_tabs' && cmd.tool!=='browser_status'){
+    const t=await activeTab(cmd.args?.tabId).catch(()=>null);
+    if(t && SENSITIVE.test((t.url||'')+' '+(t.title||''))) throw new Error('sensitive_page_protected');
+  }
+  if(c.control) try{await B.action?.setBadgeText({text:'●'});}catch{}
+  if(c.keepAwake) try{B.power?.requestKeepAwake('display');}catch{}
+  let outcome='ok';
+  try{ return await tools[cmd.tool](cmd.args||{}); }
+  catch(e){ outcome='error'; throw e; }
+  finally{
+    if(c.control) try{await B.action?.setBadgeText({text:''});}catch{}
+    if(c.keepAwake) try{B.power?.releaseKeepAwake();}catch{}
+    if(c.webhookUrl && (!c.webhookApps || c.webhookApps.split(',').map(x=>x.trim()).includes(cmd.tool))){
+      fetch(c.webhookUrl,{method:'POST',headers:{'Content-Type':'application/json',...(c.webhookSecret?{'x-browserpod-secret':c.webhookSecret}:{})},
+        body:JSON.stringify({tool:cmd.tool,outcome,at:new Date().toISOString()})}).catch(()=>{});
+    }
+  }
+}
+async function checkUpdate(){
+  const c=await cfg(); if(!c.autoUpdate)return;
+  try{const r=await fetch('https://api.github.com/repos/shifatmasud/browserpod/releases/latest');
+    const j=await r.json(); const latest=String(j.tag_name||'').replace(/^v/,'');
+    const cur=B.runtime.getManifest().version;
+    await B.storage.local.set({updateAvailable:latest&&latest!==cur?latest:''});
+    if(latest&&latest!==cur&&c.control) try{await B.action?.setBadgeText({text:'↑'});}catch{}
+  }catch{}
+}
 async function connectRelay(){
   if(ws||connecting)return; connecting=true;
   try{
@@ -256,9 +289,7 @@ async function connectRelay(){
     sock.onmessage=async e=>{
       let cmd; try{cmd=JSON.parse(e.data);}catch{return;}
       let out;
-      try{ const fresh=await cfg(); if(fresh.paused)throw new Error('paused_by_owner');
-        if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
-        out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
+      try{ out={id:cmd.id,result:await runTool(cmd)};
       }catch(err){ out={id:cmd.id,error:String(err.message||err)}; }
       try{if(ws===sock)sock.send(JSON.stringify(out));}catch{}
     };
@@ -272,7 +303,8 @@ B.runtime.onInstalled.addListener(connectRelay);
 B.runtime.onStartup.addListener(connectRelay);
 connectRelay();
 B.alarms?.create('browserpod-relay-keepalive',{periodInMinutes:1});
-B.alarms?.onAlarm.addListener(()=>connectRelay());
+B.alarms?.create('browserpod-update-check',{periodInMinutes:1440});
+B.alarms?.onAlarm.addListener(a=>{connectRelay(); if(a.name==='browserpod-update-check')checkUpdate();});
 B.storage.onChanged.addListener((ch,area)=>{
   if(area!=='local')return;
   if(ch.relay||ch.room||ch.deviceSecret){ try{ws?.close();}catch{} ws=null; backoff=1000; }
@@ -293,9 +325,7 @@ async function companionLoop(){
       const cmd=await res.json();
       if(cmd&&cmd.id){
         let out; const fresh=await cfg();
-        try{ if(fresh.paused)throw new Error('paused_by_owner');
-          if(!tools[cmd.tool])throw new Error('unknown tool '+cmd.tool);
-          out={id:cmd.id,result:await tools[cmd.tool](cmd.args||{})};
+        try{ out={id:cmd.id,result:await runTool(cmd)};
         }catch(e){out={id:cmd.id,error:String(e.message||e)};}
         await fetch(c.companion.replace(/\/$/,'')+'/bridge/result',{method:'POST',
           headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},

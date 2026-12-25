@@ -11,7 +11,8 @@
     "downloads",
     "storage",
     "alarms",
-    "activeTab"
+    "activeTab",
+    "power"
   ],
   "host_permissions": [
     "<all_urls>",

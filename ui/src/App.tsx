@@ -9,7 +9,7 @@ import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, s
 type Client = { id: string; name: string; scopes: string[] };
 type Activity = { at: string; tool: string; scope: string; outcome: string; textLength?: number };
 type Status = { version: string; paused: boolean; extensionOnline: boolean; clients: Client[]; activity: Activity[]; sentry: { configured: boolean } };
-type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; companion: string; secret: string; paused: boolean; theme: string };
+type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; companion: string; secret: string; paused: boolean; theme: string; guard: boolean; control: boolean; keepAwake: boolean; autoUpdate: boolean; webhookUrl: string; webhookSecret: string; webhookApps: string };
 const params = new URLSearchParams(location.search);
 const isOptions = location.pathname.includes('options') || params.get('mode') === 'options';
 const mock = params.get('mock');
@@ -27,7 +27,7 @@ const MOCK: Record<string, Status> = {
   pair: { version: '0.2.0', paused: false, extensionOnline: true, sentry: { configured: false }, clients: [], activity: [] },
 };
 
-const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark' };
+const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark', guard: true, control: true, keepAwake: true, autoUpdate: true, webhookUrl: '', webhookSecret: '', webhookApps: '' };
 async function loadCfg(): Promise<Cfg> {
   if (chromeApi) return chromeApi.get(EMPTY_CFG);
   return { ...EMPTY_CFG, relay: 'https://browserpod-relay.example.workers.dev', room: 'demo-room', theme: params.get('theme') || 'dark' };
@@ -103,7 +103,7 @@ export default function App() {
     } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Local app is offline. Start it, then refresh.' : 'Relay is not answering. Check the relay link in Settings.') : e.message); return false; }
   }, [cfg, pairingCode]);
 
-  useEffect(() => { loadCfg().then(c => { setCfg(c); setNetwork(c.mode || 'relay'); const m = (params.get('theme') || c.theme) === 'light' ? 'light' : 'dark'; setMode(m); applyShadeTokens(document.documentElement, m); refresh(c); }); }, []);
+  useEffect(() => { loadCfg().then(c => { setCfg(c); setGuard(c.guard !== false); setControl(c.control !== false); setKeepAwake(c.keepAwake !== false); setAutoUpdate(c.autoUpdate !== false); setWebhookUrl(c.webhookUrl || ''); setWebhookSecret(c.webhookSecret || ''); setWebhookApps(c.webhookApps || ''); setWebhookSaved(c.webhookUrl || ''); setNetwork(c.mode || 'relay'); const m = (params.get('theme') || c.theme) === 'light' ? 'light' : 'dark'; setMode(m); applyShadeTokens(document.documentElement, m); refresh(c); }); }, []);
   useEffect(() => { const t = setInterval(() => refresh(), 15000); return () => clearInterval(t); }, [refresh]);
   useEffect(() => { applyShadeTokens(document.documentElement, mode); }, [mode]);
 
@@ -202,8 +202,8 @@ export default function App() {
     }}
     clients={(status?.clients ?? []).map(c => ({ id: c.id, name: c.name, meta: `Paired · ${c.scopes.join(' · ')}` }))}
     onRevoke={c => revoke(c.id)} onRevokeAll={() => revoke()}
-    guard={{ label: 'Protect sensitive pages', body: 'Blocks banking, login codes, password managers, and wallets. Extra access stays off unless you allow it.', on: guard, onToggle: () => setGuard(!guard) }}
-    control={{ label: 'Control indicator', body: 'Shows a status label and a cursor that glides to each click while an agent is in control.', on: control, onToggle: () => setControl(!control) }}
+    guard={{ label: 'Protect sensitive pages', body: 'Blocks banking, login codes, password managers, and wallets. Extra access stays off unless you allow it.', on: guard, onToggle: () => { const v = !guard; setGuard(v); saveCfg({ guard: v }); } }}
+    control={{ label: 'Control indicator', body: 'Shows a status label and a cursor that glides to each click while an agent is in control.', on: control, onToggle: () => { const v = !control; setControl(v); saveCfg({ control: v }); } }}
     screenshots={{ label: 'Screenshots', body: 'Nothing is captured until your agent asks. Pausing turns this off. Typed text is never saved.', actionLabel: 'Check capture', onAction: () => { refresh(); setNotice(online ? 'Capture ready: relay and extension online.' : 'Capture needs the relay and extension online.'); } }}
     network={{
       value: network,
@@ -216,14 +216,14 @@ export default function App() {
       saveLabel: status ? 'Save & reconnect' : 'Save & connect',
       onSaveHostname: async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const ok = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Go to Home for your pairing code.'); },
     }}
-    keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => setKeepAwake(!keepAwake) }}
+    keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => { const v = !keepAwake; setKeepAwake(v); saveCfg({ keepAwake: v }); } }}
     webhook={{
       status: webhookSaved ? 'On' : 'Off',
       body: 'Optional. Send each agent action to a link you choose, for example a chat webhook. Leave the link empty and Save to keep alerts off.',
       url: webhookUrl, secret: webhookSecret, apps: webhookApps,
       onUrl: setWebhookUrl, onSecret: setWebhookSecret, onApps: setWebhookApps,
-      onSave: () => { setWebhookSaved(webhookUrl.trim()); setNotice(webhookUrl.trim() ? 'Activity alerts on. Send a test to check your link.' : 'Activity alerts off.'); },
-      onTest: () => setNotice(webhookSaved ? 'Test alert sent to your link.' : 'Add an alert link and Save first. Then send a test.'),
+      onSave: () => { const u = webhookUrl.trim(); setWebhookSaved(u); saveCfg({ webhookUrl: u, webhookSecret, webhookApps }); setNotice(u ? 'Activity alerts on. Send a test to check your link.' : 'Activity alerts off.'); },
+      onTest: async () => { if (!webhookSaved) { setNotice('Add an alert link and Save first. Then send a test.'); return; } try { const r = await fetch(webhookSaved, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(webhookSecret ? { 'x-browserpod-secret': webhookSecret } : {}) }, body: JSON.stringify({ tool: 'test', outcome: 'ok', at: new Date().toISOString() }) }); setNotice(r.ok ? 'Test alert sent to your link.' : 'Your link answered ' + r.status + '. Check it and Save again.'); } catch { setNotice('Could not reach your alert link. Check it and Save again.'); } },
     }}
     setup={{
       subtitle: 'Do these steps once. Then your agent can use this browser.',
@@ -255,7 +255,7 @@ export default function App() {
       activity: (status?.activity ?? []).map(a =>
         `${new Date(a.at).toLocaleString()} · ${a.tool} · ${a.scope}${a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · ${a.outcome}`),
       onClearActivity: clearActivity,
-      autoUpdate: { label: 'Automatic update checks', body: '', on: autoUpdate, onToggle: () => setAutoUpdate(!autoUpdate) },
+      autoUpdate: { label: 'Automatic update checks', body: '', on: autoUpdate, onToggle: () => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); } },
       reset: {
         title: 'Reset pairing',
         body: 'Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.',

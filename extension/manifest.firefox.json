@@ -11,6 +11,7 @@
     "storage",
     "alarms",
     "activeTab",
+    "power",
     "webRequest"
   ],
   "host_permissions": [
