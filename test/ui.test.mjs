@@ -35,3 +35,9 @@ test('extension ships React popup + options built from Shade-DS ui source', () =
   assert.ok(!app.includes('<footer') && !app.includes('fork proposal'), 'no bottom text');
   assert.ok(app.includes("flexWrap: 'nowrap'"), 'Live one row');
 });
+
+test('first relay code uses full-access pairing scopes, never hardcoded read-only', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes("/pair/code', { scopes: ['browser:read'] }"), 'auto-mint must not hardcode read-only');
+  assert.ok(app.includes("/pair/code', { scopes: pairingScopes }"));
+});
