@@ -20,7 +20,7 @@ import { diffusedBorderColor, diffusedBorderStrongOpacity, getBorder1px, getBord
 
 export type PodClient = { id: string; name: string; meta: string };
 export type PodToggleRow = { label: string; body: string; on: boolean; onToggle: () => void };
-export type PodCheck = { label: string; ok: boolean; detail?: string; actionLabel?: string; onAction?: () => void; extra?: React.ReactNode };
+export type PodCheck = { label: string; ok: boolean; detail?: string; actionLabel?: string; onAction?: () => void; waiting?: boolean; subDone?: string; subProgress?: string; extra?: React.ReactNode };
 
 /* Agent prompt (OG DroidPod): the pairing card carries one copy
    button whose label/hint switch by state — "Copy setup prompt"
@@ -46,15 +46,6 @@ export const agentPromptHint = (paired: boolean, tailnet: boolean) => paired
   : tailnet
     ? 'Use a client on your tailnet. Cloud agents need Public Funnel in Settings.'
     : `Paste the setup prompt into Muse, Grok Bot or another agent. If needed, add the MCP URL in connector settings.`;
-export type PodDebug = {
-  statusLine: string; diagnostics: string;
-  copied?: boolean; onCopyDiagnostics: () => void;
-  checkLabel: string; onCheck: () => void;
-  onCheckUpdate: () => void;
-  activity: string[]; onClearActivity: () => void;
-  autoUpdate: PodToggleRow;
-  reset: { title: string; body: string; actionLabel: string; onReset: () => void };
-};
 
 export type PodShellProps = {
   name: string;
@@ -75,6 +66,9 @@ export type PodShellProps = {
   onNewCode: () => void;
   newCodeLabel?: string;
   codeExtra?: React.ReactNode;
+  /* Adapter slot inside Access & Protection (scope choice lives
+     with access, never in the Pairing card). */
+  accessExtra?: React.ReactNode;
   mcpUrl: string;
   urlCopied?: boolean;
   onCopyUrl: () => void;
@@ -102,14 +96,26 @@ export type PodShellProps = {
   webhook: {
     status: string; body: string; url: string; secret: string; apps: string;
     onUrl: (v: string) => void; onSecret: (v: string) => void; onApps: (v: string) => void;
-    onSave: () => void; onTest: () => void;
+    onSave: () => void; onTest: () => void; note: string;
+    /* Platform adapter copy; defaults are the DroidPod wording. */
+    appsPlaceholder?: string; appsHint?: string; secretPlaceholder?: string;
   };
   checks: PodCheck[];
+  /* One setup first screen, identical across pods: shown until
+     every check passes or the owner continues. Steps are `checks`. */
+  setup?: { intro: string; canSkip: boolean; onContinue: () => void;
+    restricted?: { title: string; body: string; actionLabel: string; onAction: () => void };
+    tailnetHint?: { text: string; onClick: () => void } };
   settingsExtra?: React.ReactNode;
   settingsExtraAfter?: React.ReactNode;
-  setup?: { subtitle: string; steps: PodCheck[]; footer?: string;
-    alert?: { title: string; body: string; actionLabel: string; onAction: () => void } };
-  debug?: PodDebug;
+  /* Diagnostics only (shared shape); platform debug extras and
+     reset ride the settingsAfter adapter slot, never new props. */
+  debug?: {
+    diagnostics: string;
+    copied?: boolean; onCopyDiagnostics: () => void;
+    checkLabel: string; onCheck: () => void;
+  };
+  settingsAfter?: React.ReactNode;
   notice?: string;
   maxWidth?: number;
 };
@@ -152,8 +158,8 @@ export default function PodShell(props: PodShellProps) {
   // Quiet when ready, expanded when action is needed; tap overrides.
   const checksOpen = checksChoice ?? ready < props.checks.length;
   const setChecksOpen = (v: boolean) => setChecksChoice(v);
-  const setupPending = !!props.setup && props.setup.steps.some(c => !c.ok);
-  const currentStep = props.setup?.steps.findIndex(c => !c.ok) ?? -1;
+  const setupPending = !!props.setup && props.checks.some(c => !c.ok);
+  const currentStep = props.checks.findIndex(c => !c.ok);
   const stepIcon = (c: PodCheck, i: number) => c.ok
     ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
     : <Circle size={S.XL + S.XS} weight="bold" color={i === currentStep ? p.Success.Content[1] : p.Base.Content[2]} />;
@@ -181,15 +187,15 @@ export default function PodShell(props: PodShellProps) {
         {page === 'home' && <>
           {setupPending && props.setup && <>
           <section style={card} aria-label="Finish setup">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.L }}>{title('Finish setup')}{label(`${props.setup.steps.filter(c=>c.ok).length} of ${props.setup.steps.length} ready`)}</div>
-            {body(props.setup.subtitle)}
-            {props.setup.alert && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
-              <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.alert.title}</div>
-              {body(props.setup.alert.body)}
-              <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.alert.actionLabel} onClick={props.setup.alert.onAction} /></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: S.L }}>{title('Finish setup')}{label(`${props.checks.filter(c=>c.ok).length} of ${props.checks.length} ready`)}</div>
+            {body(props.setup.intro)}
+            {props.setup.restricted && <div style={{ marginTop: prox.group, background: p.Warning.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Warning.Content[1], shadeTokens.Opacity.Light)) }}>
+              <div style={{ color: p.Warning.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight, lineHeight: T.Title.M.lineHeight }}>{props.setup.restricted.title}</div>
+              {body(props.setup.restricted.body)}
+              <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.restricted.actionLabel} onClick={props.setup.restricted.onAction} /></div>
             </div>}
             <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
-              {props.setup.steps.map((c, i) => i === currentStep ? (
+              {props.checks.map((c, i) => i === currentStep ? (
                 <div key={c.label} style={{ background: p.Base.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
                     {stepIcon(c, i)}
@@ -209,7 +215,8 @@ export default function PodShell(props: PodShellProps) {
               ))}
             </div>
           </section>
-          {props.setup.footer && <p style={{ margin: `-${S.S}px 0 0`, padding: `0 ${S.L}px`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{props.setup.footer}</p>}
+          {props.setup.tailnetHint && <div style={{ marginTop: S.L }}><Button variant="tertiary" size="M" customColor={p.Base.Content[2]} onClick={props.setup.tailnetHint.onClick}><span style={{ display: 'block', flex: 1, minWidth: 0, whiteSpace: 'normal', textAlign: 'left' }}>{props.setup.tailnetHint.text}</span></Button></div>}
+          {props.setup.canSkip && <div style={{ marginTop: S.L }}>{textLink('Continue without all permissions \u2192', props.setup.onContinue)}</div>}
           </>}
           {!setupPending && <>
           <section style={banner(paused || props.offline ? 'warning' : 'success')} aria-label="Status">
@@ -274,6 +281,7 @@ export default function PodShell(props: PodShellProps) {
                 </div>
               ))}
             </div>}
+            {props.accessExtra && <>{divider}{props.accessExtra}</>}
             {divider}
             {toggleRow(props.guard)}
             {divider}
@@ -346,50 +354,26 @@ export default function PodShell(props: PodShellProps) {
             {fieldLabel('Alert link')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
             {fieldLabel('Safety key (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder="Optional" onChange={e => props.webhook.onSecret(e.target.value)} />
-            <div style={{ marginTop: S.XS }}>{body('Your link can use this key to check an alert really came from BrowserPod.')}</div>
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Safety key" type="password" value={props.webhook.secret} placeholder={props.webhook.secretPlaceholder ?? 'Optional'} onChange={e => props.webhook.onSecret(e.target.value)} />
+            <div style={{ marginTop: S.XS }}>{body(props.webhook.note)}</div>
             {fieldLabel('Site filter (optional)')}
-            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder="web.whatsapp.com, mail.google.com" onChange={e => props.webhook.onApps(e.target.value)} />
-            <div style={{ marginTop: S.XS }}>{body('Leave blank to send alerts for every allowed site.')}</div>
+            <Input style={{ boxSizing: 'border-box' }} ariaLabel="Site filter" value={props.webhook.apps} placeholder={props.webhook.appsPlaceholder ?? 'web.whatsapp.com, mail.google.com'} onChange={e => props.webhook.onApps(e.target.value)} />
+            <div style={{ marginTop: S.XS }}>{body(props.webhook.appsHint ?? 'Leave blank to send alerts for every allowed site.')}</div>
             <div style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
               <div style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></div>
               <div style={{ flex: 1 }}><Button variant="outline" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></div>
             </div>
           </section>
-          {props.debug && <>
-          <section style={card} aria-label="Debug console">
+          {props.debug && <section style={card} aria-label="Debug console">
             {title('Debug console')}
-            {body(props.debug.statusLine)}
             {fieldLabel('Help info')}
             <pre style={{ margin: 0, padding: S.L, borderRadius: R.L, background: p.Base.Surface[1], color: p.Base.Content[2], fontFamily: shadeFonts.Data, fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>{props.debug.diagnostics}</pre>
             <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
               <Button variant="primary" size="M" label={props.debug.copied ? 'Copied' : 'Copy help info'} onClick={props.debug.onCopyDiagnostics} />
               <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={props.debug.checkLabel} onClick={props.debug.onCheck} />
             </div>
-            {divider}
-            <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
-            <div style={{ display: 'grid', gap: S.S, marginTop: prox.label }}>
-              {(props.debug.activity.length ? props.debug.activity : ['No tool calls yet.']).map((line, i) => (
-                <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
-              ))}
-            </div>
-            <div style={{ marginTop: S.L }}>
-              <Button variant="destructive" size="M" label="Clear activity" onClick={props.debug.onClearActivity} />
-            </div>
-            {divider}
-            <div style={{ marginBottom: S.L }}>
-              <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={props.debug.onCheckUpdate} />
-            </div>
-            {toggleRow(props.debug.autoUpdate)}
-          </section>
-          <section style={card} aria-label={props.debug.reset.title}>
-            {title(props.debug.reset.title)}
-            {body(props.debug.reset.body)}
-            <div style={{ marginTop: S.L }}>
-              <Button variant="destructive" size="M" label={props.debug.reset.actionLabel} onClick={props.debug.reset.onReset} />
-            </div>
-          </section>
-          </>}
+          </section>}
+          {props.settingsAfter}
         </>}
       </div>
     </main>

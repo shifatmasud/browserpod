@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Button from './components/core/Button';
 import Input from './components/core/Input';
+import Toggle from './components/core/Toggle';
 import PodShell, { agentSetupPrompt, agentFirstPrompt, agentPromptHint } from './PodShell';
 import podIconDark from './assets/pod-icon-dark.png';
 import podIconLight from './assets/pod-icon-light.png';
@@ -12,25 +13,13 @@ type Status = { version: string; paused: boolean; extensionOnline: boolean; clie
 type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; companion: string; secret: string; paused: boolean; theme: string; guard: boolean; control: boolean; keepAwake: boolean; autoUpdate: boolean; webhookUrl: string; webhookSecret: string; webhookApps: string };
 const params = new URLSearchParams(location.search);
 const isOptions = location.pathname.includes('options') || params.get('mode') === 'options';
-const mock = params.get('mock');
 const chromeApi = (globalThis as any).chrome?.storage?.local;
 
-const MOCK: Record<string, Status> = {
-  connected: { version: '0.2.0', paused: false, extensionOnline: true, sentry: { configured: false },
-    clients: [{ id: '1', name: 'Starfall', scopes: ['browser:read', 'browser:control'] }, { id: '2', name: 'Muse', scopes: ['browser:read'] }],
-    activity: [{ at: new Date().toISOString(), tool: 'browser_snapshot', scope: 'browser:read', outcome: 'ok' },
-      { at: new Date(Date.now() - 60000).toISOString(), tool: 'browser_type', scope: 'browser:control', outcome: 'ok', textLength: 12 },
-      { at: new Date(Date.now() - 120000).toISOString(), tool: 'browser_click', scope: 'browser:control', outcome: 'error' }] },
-  paused: { version: '0.2.0', paused: true, extensionOnline: true, sentry: { configured: true },
-    clients: [{ id: '1', name: 'Starfall', scopes: ['browser:read', 'browser:control', 'browser:evaluate'] }], activity: [] },
-  empty: { version: '0.2.0', paused: false, extensionOnline: false, sentry: { configured: false }, clients: [], activity: [] },
-  pair: { version: '0.2.0', paused: false, extensionOnline: true, sentry: { configured: false }, clients: [], activity: [] },
-};
 
 const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark', guard: true, control: true, keepAwake: true, autoUpdate: true, webhookUrl: '', webhookSecret: '', webhookApps: '' };
 async function loadCfg(): Promise<Cfg> {
   if (chromeApi) return chromeApi.get(EMPTY_CFG);
-  return { ...EMPTY_CFG, relay: 'https://browserpod-relay.example.workers.dev', room: 'demo-room', theme: params.get('theme') || 'dark' };
+  return { ...EMPTY_CFG, theme: params.get('theme') || 'dark' };
 }
 const hex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map(x => x.toString(16).padStart(2, '0')).join('');
 async function ensureIdentity(c: Cfg): Promise<Cfg> {
@@ -64,13 +53,14 @@ async function saveCfg(v: object) { if (chromeApi) await chromeApi.set(v); }
 export default function App() {
   const [mode, setMode] = useState<ShadeResolvedTheme>(params.get('theme') === 'light' ? 'light' : 'dark');
   const [page, setPage] = useState(params.get('page') === 'settings' ? 'settings' : 'home');
+  const [setupSkipped, setSetupSkipped] = useState(false);
   const [cfg, setCfg] = useState<Cfg>(EMPTY_CFG);
-  const [pairingCode, setPairingCode] = useState(mock ? '482913' : '');
-  const [status, setStatus] = useState<Status | null>(mock ? MOCK[mock] || MOCK.connected : null);
+  const [pairingCode, setPairingCode] = useState('');
+  const [status, setStatus] = useState<Status | null>(null);
   const [notice, setNotice] = useState('');
   const [guard, setGuard] = useState(true);
   const [control, setControl] = useState(true);
-  const [allowControl, setAllowControl] = useState(false); // owner scope approval for next pairing code; read-only default
+  const [allowControl, setAllowControl] = useState(true); // default read+write full access like DroidPod; owner can drop to read-only in Access
   const pairingScopes = allowControl ? ['browser:read', 'browser:control'] : ['browser:read'];
   const [keepAwake, setKeepAwake] = useState(true);
   const [network, setNetwork] = useState('relay');
@@ -84,7 +74,6 @@ export default function App() {
   const [resetArmed, setResetArmed] = useState(false);
 
   const refresh = useCallback(async (c = cfg): Promise<boolean> => {
-    if (mock) return true;
     try {
       if (c.mode === 'companion') {
         const st = await companionFetch(c, '/bridge/status'); setStatus(st);
@@ -115,19 +104,16 @@ export default function App() {
     setCfg({ ...cfg, paused: next }); await saveCfg({ paused: next });
     if (status) setStatus({ ...status, paused: next });
     setNotice(next ? 'Paused. All agent calls are refused.' : 'Resumed. Agents can connect again.');
-    if (mock) return;
     try { if (isCompanion) await companionFetch(cfg, '/bridge/pause', { paused: next }); else await relayPost(cfg, '/pause', { paused: next }); }
     catch { setNotice('Saved in extension. It will sync when the connection is back.'); }
   };
   const revoke = async (id?: string) => {
     if (status) setStatus({ ...status, clients: id ? status.clients.filter(c => c.id !== id) : [] });
     setNotice(id ? 'Agent revoked.' : 'All agents revoked.');
-    if (mock) return;
     await (isCompanion ? companionFetch(cfg, '/admin/revoke', id ? { id } : { all: true }) : relayPost(cfg, '/revoke', id ? { id } : {})).catch(() => {});
     refresh();
   };
   const newPairingCode = async () => {
-    if (mock) { setPairingCode(String(Math.floor(100000 + Math.random() * 900000))); setNotice('New pairing code ready.'); return; }
     try {
       if (isCompanion) {
         const j = await companionFetch(cfg, '/bridge/pairing/rotate', { scopes: pairingScopes });
@@ -164,7 +150,6 @@ export default function App() {
   const clearActivity = async () => {
     if (status) setStatus({ ...status, activity: [] });
     setNotice('Activity cleared.');
-    if (mock) return;
     await (isCompanion ? companionFetch(cfg, '/bridge/activity/clear', {}) : relayPost(cfg, '/activity/clear')).catch(() => {});
     refresh();
   };
@@ -192,8 +177,8 @@ export default function App() {
     pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
     codeCopied={copied === 'code'} onCopyCode={() => pairingCode && copy('code', pairingCode)}
     onNewCode={newPairingCode}
-    codeExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', flexWrap: 'wrap', marginTop: S.L }}>
-      <span style={{ color: p.Base.Content[2], fontSize: T.Body.M.fontSize }}>Next code: {allowControl ? 'read + control' : 'read only'}</span>
+    accessExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <div><div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Next code access</div><p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{allowControl ? 'Read + write (full access, default): your agent can click and type.' : 'Read only: your agent can see pages, not click or type.'}</p></div>
       <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
         onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />
     </div>}
@@ -229,51 +214,59 @@ export default function App() {
       body: 'Optional. Send each agent action to a link you choose, for example a chat webhook. Leave the link empty and Save to keep alerts off.',
       url: webhookUrl, secret: webhookSecret, apps: webhookApps,
       onUrl: setWebhookUrl, onSecret: setWebhookSecret, onApps: setWebhookApps,
+      note: 'Your link can use this key to check an alert really came from BrowserPod.',
       onSave: () => { const u = webhookUrl.trim(); setWebhookSaved(u); saveCfg({ webhookUrl: u, webhookSecret, webhookApps }); setNotice(u ? 'Activity alerts on. Send a test to check your link.' : 'Activity alerts off.'); },
       onTest: async () => { if (!webhookSaved) { setNotice('Add an alert link and Save first. Then send a test.'); return; } try { const r = await fetch(webhookSaved, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(webhookSecret ? { 'x-browserpod-secret': webhookSecret } : {}) }, body: JSON.stringify({ tool: 'test', outcome: 'ok', at: new Date().toISOString() }) }); setNotice(r.ok ? 'Test alert sent to your link.' : 'Your link answered ' + r.status + '. Check it and Save again.'); } catch { setNotice('Could not reach your alert link. Check it and Save again.'); } },
     }}
-    setup={{
-      subtitle: 'Do these steps once. Then your agent can use this browser.',
-      footer: 'Default is your free Cloudflare relay. The local app stays optional in Settings.',
-      alert: !status ? {
+    setup={setupSkipped ? undefined : {
+      intro: 'Do these steps once. Then your agent can use this browser. Default is your free Cloudflare relay; the local app stays optional in Settings.',
+      canSkip: true, onContinue: () => setSetupSkipped(true),
+      restricted: !status ? {
         title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
         body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'Your agent reaches this browser through your free Cloudflare relay. Add it in one tap, paste its link in Settings, then check again.',
         actionLabel: 'Check again', onAction: () => refresh(),
       } : undefined,
-      steps: [
-        { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Lets your agent reach this browser. Start the local app on this computer.' : 'Lets your agent reach this browser. Add your free relay and paste its link in Settings.', actionLabel: 'Check again', onAction: () => refresh() },
-        { label: 'Extension', ok: online, detail: 'Lets your agent read and control pages. Keep this browser open.', actionLabel: 'Check again', onAction: () => refresh() },
-        { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready on Home. Give it to your agent within 5 minutes.',
-          extra: <div>
-            <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>
-              {pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
-            </div>
-            <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
-          </div> },
-      ],
     }}
     debug={{
-      statusLine: `${paused ? 'Paused' : online ? 'Live' : 'Offline'} · v${version} · ${isCompanion ? 'Companion' : 'Relay'} ${status ? 'running' : 'offline'} · Extension ${online ? 'online' : 'offline'} · Control ${online && !paused ? 'ok' : 'off'}`,
       diagnostics,
       copied: copied === 'diagnostics', onCopyDiagnostics: () => copy('diagnostics', diagnostics),
       checkLabel: isCompanion ? 'Test local app' : 'Test relay',
       onCheck: () => { refresh(); setNotice(online ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
-      onCheckUpdate: checkUpdate,
-      activity: (status?.activity ?? []).map(a =>
-        `${new Date(a.at).toLocaleString()} · ${a.tool} · ${a.scope}${a.textLength !== undefined ? ` · typed ${a.textLength} chars` : ''} · ${a.outcome}`),
-      onClearActivity: clearActivity,
-      autoUpdate: { label: 'Automatic update checks', body: '', on: autoUpdate, onToggle: () => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); } },
-      reset: {
-        title: 'Reset pairing',
-        body: 'Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.',
-        actionLabel: resetArmed ? 'Tap again to reset' : 'Reset pairing',
-        onReset: resetPairing,
-      },
     }}
+    settingsAfter={<>
+      <section style={card} aria-label="Recent activity">
+        <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
+        <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{`${paused ? 'Paused' : online ? 'Live' : 'Offline'} \u00b7 v${version} \u00b7 ${isCompanion ? 'Companion' : 'Relay'} ${status ? 'running' : 'offline'} \u00b7 Extension ${online ? 'online' : 'offline'}`}</p>
+        <div style={{ display: 'grid', gap: S.S, marginTop: S.L }}>
+          {((status?.activity ?? []).length ? (status?.activity ?? []).map(x => `${new Date(x.at).toLocaleString()} \u00b7 ${x.tool} \u00b7 ${x.scope}${x.textLength !== undefined ? ` \u00b7 typed ${x.textLength} chars` : ''} \u00b7 ${x.outcome}`) : ['No tool calls yet.']).map((line, i) => (
+            <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
+          ))}
+        </div>
+        <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
+          <Button variant="destructive" size="M" label="Clear activity" onClick={clearActivity} />
+          <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={checkUpdate} />
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.L }}>
+          <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Automatic update checks</div>
+          <Toggle ariaLabel="Automatic update checks" on={autoUpdate} onToggle={() => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); }} />
+        </div>
+      </section>
+      <section style={card} aria-label="Reset pairing">
+        <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Reset pairing</div>
+        <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.</p>
+        <div style={{ marginTop: S.L }}>
+          <Button variant="destructive" size="M" label={resetArmed ? 'Tap again to reset' : 'Reset pairing'} onClick={resetPairing} />
+        </div>
+      </section>
+    </>}
     checks={[
       { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay in Network, paste its link, then Save.', actionLabel: 'Check again', onAction: () => refresh() },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled.', actionLabel: 'Check again', onAction: () => refresh() },
-      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready on Home. Give it to your agent within 5 minutes.', actionLabel: 'Check again', onAction: () => refresh() },
+      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
+        extra: <div>
+          <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
+          <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
+        </div> },
     ]}
     settingsExtra={
       <div aria-label="Setup instructions">

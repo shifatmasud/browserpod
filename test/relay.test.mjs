@@ -132,14 +132,15 @@ test('worker DO: hibernation webSocketMessage/Close/Error + case-insensitive Upg
   assert.equal((await wsReq.json()).error,'device_auth');
 });
 
-test('safe default: no owner-approved scopes = read-only, agent cannot self-grant',async()=>{
+test('default full access: no owner scopes = read+write, agent cannot self-grant gated extras',async()=>{
   const core=new RelayCore(mem());await core.registerDevice('s');
   const {code,scopes}=await core.newPairingCode('s');
-  assert.deepEqual(scopes,['browser:read']);
+  assert.deepEqual(scopes,['browser:read','browser:control']);
   const out=await core.pair(code,'greedy',['browser:control','browser:evaluate','browser:cookies']);
-  assert.deepEqual(out.scopes,['browser:read']);
+  assert.deepEqual(out.scopes,['browser:control']);
   const list=await core.mcp({jsonrpc:'2.0',id:1,method:'tools/list'},out.token);
-  assert.ok(list.result.tools.every(t=>!['browser_click','browser_evaluate','browser_cookies'].includes(t.name)));
+  assert.ok(list.result.tools.some(t=>t.name==='browser_click'));
+  assert.ok(list.result.tools.every(t=>!['browser_evaluate','browser_cookies'].includes(t.name)));
   const {code:c2}=await core.newPairingCode('s',['browser:read','browser:control']);
   const out2=await core.pair(c2,'ok',['browser:read','browser:control','browser:evaluate']);
   assert.deepEqual(out2.scopes,['browser:read','browser:control']);});

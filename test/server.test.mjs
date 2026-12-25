@@ -129,8 +129,8 @@ test('tool catalog covers full control surface',()=>{
     assert.ok(names.includes(n),n);
 });
 
-test('safe default: fresh code is read-only even if agent asks for control',async()=>{
+test('default full access: fresh code grants read+write, never gated evaluate',async()=>{
   const {app,base,close}=await setup();
   const r=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({code:app.pairingCode(),name:'greedy',scopes:['browser:control','browser:evaluate']})});
-  const out=await r.json(); assert.deepEqual(out.scopes,['browser:read']); close();});
+  const out=await r.json(); assert.deepEqual(out.scopes,['browser:control']); close();});

@@ -14,6 +14,7 @@ export const TOOLS=[
  ['browser_key','browser:control'],['browser_scroll','browser:control'],
  ['browser_cookies','browser:cookies'],['browser_evaluate','browser:evaluate'],
 ].map(([name,scope])=>({name,scope,inputSchema:{type:'object',properties:{},additionalProperties:true}}));
+const FULL=['browser:read','browser:control']; // default read+write like DroidPod; evaluate/cookies stay gated extras
 const SCOPES=['browser:read','browser:control','browser:evaluate','browser:cookies'];
 const rand=(n)=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const eq=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;
@@ -32,19 +33,19 @@ export class RelayCore{
   async deviceOk(secret){const s=await this.state();
     return !!s.deviceHash&&eq(s.deviceHash,await sha256hex(secret||''));}
   // Owner approves scopes when minting the code (device secret required);
-  // default is read-only. The agent can never grant itself more at /pair.
+  // default is read+write full access like DroidPod. Agent never grants itself gated extras at /pair.
   async newPairingCode(secret,scopes){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();const code=String(100000+Math.floor(Math.random()*900000));
-    const approved=(Array.isArray(scopes)?scopes:['browser:read']).filter(x=>SCOPES.includes(x));
-    s.pair={codeHash:await sha256hex(code),exp:this.now()+5*60_000,scopes:approved.length?approved:['browser:read']};this.pairFails=0;await this.save(s);
+    const approved=(Array.isArray(scopes)&&scopes.length?scopes:FULL).filter(x=>SCOPES.includes(x));
+    s.pair={codeHash:await sha256hex(code),exp:this.now()+5*60_000,scopes:approved.length?approved:FULL};this.pairFails=0;await this.save(s);
     return{code,expiresInSec:300,scopes:s.pair.scopes};}
   async pair(code,name,scopes){const s=await this.state();
     const ok=s.pair&&this.now()<s.pair.exp&&eq(s.pair.codeHash,await sha256hex(String(code||'')));
     if(!ok){if(++this.pairFails>=10){s.pair=null;await this.save(s);}throw new Error('bad_pairing_code');}
-    const approved=Array.isArray(s.pair.scopes)&&s.pair.scopes.length?s.pair.scopes:['browser:read'];
-    const requested=(Array.isArray(scopes)&&scopes.length?scopes:['browser:read']).filter(x=>SCOPES.includes(x));
+    const approved=Array.isArray(s.pair.scopes)&&s.pair.scopes.length?s.pair.scopes:FULL;
+    const requested=(Array.isArray(scopes)&&scopes.length?scopes:FULL).filter(x=>SCOPES.includes(x));
     let granted=requested.filter(x=>approved.includes(x));
-    if(!granted.length&&approved.includes('browser:read'))granted=['browser:read'];
+    if(!granted.length)granted=approved.filter(x=>FULL.includes(x));
     const token=rand(32);
     s.clients.push({id:rand(8),name:String(name||'agent').slice(0,60),scopes:granted,tokenHash:await sha256hex(token),at:this.now()});
     s.pair=null;await this.save(s);return{token,scopes:granted};}
