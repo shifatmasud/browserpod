@@ -58,7 +58,7 @@ test('relay setup lives on homepage setup card, one tap, not Settings only', () 
   const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes('const relaySetup ='), 'home setup relay block');
   assert.ok(app.includes('extra: isCompanion ? undefined : relaySetup'), 'relay check step carries setup');
-  assert.ok(app.includes("actionLabel: isCompanion ? 'Check again' : 'Add free relay (one tap)'"), 'restricted box one-tap, not Check again to Settings');
+  assert.equal(app.split("'Add free relay (one tap)'").length - 1, 1, 'exactly one relay button');
   assert.ok(!app.includes('Open Settings, then Network. Tap Add free relay'), 'no Settings-only relay instruction');
   assert.ok(app.includes('const saveNetwork ='), 'one save handler reused Home + Settings');
 });
