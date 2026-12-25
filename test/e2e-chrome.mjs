@@ -57,7 +57,7 @@ const addr = await app.listen(0, '127.0.0.1');
 const base = `http://127.0.0.1:${addr.port}`;
 const mcpBase = base + '?room=' + room;
 console.log('relay', base, 'page', pageUrl);
-const newCode = async () => (await app.core.newPairingCode(deviceSecret)).code;
+const newCode = async (scopes) => (await app.core.newPairingCode(deviceSecret, scopes)).code; // owner approves scopes on the code
 
 // --- launch Chrome with unpacked extension ---------------------------------
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'browserpod-e2e-profile-'));
@@ -147,7 +147,7 @@ check('extension connects to relay over WebSocket (extensionOnline)', online);
 
 // --- pair agent (read+control, NOT evaluate/cookies) ------------------------
 const pair = await (await fetch(base + '/pair?room=' + room, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ code: await newCode(), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
+  body: JSON.stringify({ code: await newCode(['browser:read', 'browser:control']), name: 'e2e-agent', scopes: ['browser:read', 'browser:control'] }) })).json();
 check('pair agent read+control', !!pair.token, JSON.stringify(pair.scopes));
 let rpcId = 0;
 async function rpc(method, params, token = pair.token) {
@@ -261,7 +261,7 @@ check('browser_tab_close removes tab', !(r.out || []).some(t => t.tabId === tabI
 
 // gated scopes exercised positively via a second paired client
 const pair2 = await (await fetch(base + '/pair?room=' + room, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ code: await newCode(), name: 'e2e-agent-gated',
+  body: JSON.stringify({ code: await newCode(['browser:evaluate', 'browser:cookies']), name: 'e2e-agent-gated',
     scopes: ['browser:evaluate', 'browser:cookies'] }) })).json();
 check('pair gated client (fresh single-use code)', !!pair2.token, JSON.stringify(pair2.scopes));
 r = await tool('browser_evaluate', { tabId, script: '20+22' }, pair2.token);
