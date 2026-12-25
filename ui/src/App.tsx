@@ -81,18 +81,18 @@ export default function App() {
         if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
         return true;
       }
-      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('Paste your relay link in Settings, then Save.'); return false; }
+      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('No relay yet. Open Settings, then Network, tap Add free relay.'); return false; }
       const id = await ensureIdentity({ ...c, relay: cleanUrl(c.relay) });
       if (id !== c) setCfg(id);
       await relayPost(id, '/register');
       const st = await relayPost(id, '/status'); setStatus(st);
       if (!st.clients.length && !pairingCode) {
-        const j = await relayPost(id, '/pair/code', { scopes: ['browser:read'] }); setPairingCode(j.code);
+        const j = await relayPost(id, '/pair/code', { scopes: pairingScopes }); setPairingCode(j.code);
       }
       if (st.paused !== id.paused) { setCfg({ ...id, paused: st.paused }); saveCfg({ paused: st.paused }); }
       return true;
     } catch (e: any) { setStatus(null); setNotice(e.message === 'Failed to fetch' ? (c.mode === 'companion' ? 'Local app is offline. Start it, then refresh.' : 'Relay is not answering. Check the relay link in Settings.') : e.message); return false; }
-  }, [cfg, pairingCode]);
+  }, [cfg, pairingCode, allowControl]);
 
   useEffect(() => { loadCfg().then(c => { setCfg(c); setGuard(c.guard !== false); setControl(c.control !== false); setKeepAwake(c.keepAwake !== false); setAutoUpdate(c.autoUpdate !== false); setWebhookUrl(c.webhookUrl || ''); setWebhookSecret(c.webhookSecret || ''); setWebhookApps(c.webhookApps || ''); setWebhookSaved(c.webhookUrl || ''); setNetwork(c.mode || 'relay'); const m = (params.get('theme') || c.theme) === 'light' ? 'light' : 'dark'; setMode(m); applyShadeTokens(document.documentElement, m); refresh(c); }); }, []);
   useEffect(() => { const t = setInterval(() => refresh(), 15000); return () => clearInterval(t); }, [refresh]);
@@ -195,7 +195,7 @@ export default function App() {
     clients={(status?.clients ?? []).map(c => ({ id: c.id, name: c.name, meta: `Paired · ${c.scopes.join(' · ')}` }))}
     onRevoke={c => revoke(c.id)} onRevokeAll={() => revoke()}
     guard={{ label: 'Protect sensitive pages', body: 'Blocks banking, login codes, password managers, and wallets. Extra access stays off unless you allow it.', on: guard, onToggle: () => { const v = !guard; setGuard(v); saveCfg({ guard: v }); } }}
-    control={{ label: 'Control indicator', body: 'Shows a status label and a cursor that glides to each click while an agent is in control.', on: control, onToggle: () => { const v = !control; setControl(v); saveCfg({ control: v }); } }}
+    control={{ label: 'Control indicator', body: 'Shows a badge on the BrowserPod icon while an agent is in control.', on: control, onToggle: () => { const v = !control; setControl(v); saveCfg({ control: v }); } }}
     screenshots={{ label: 'Screenshots', body: 'Nothing is captured until your agent asks. Pausing turns this off. Typed text is never saved.', actionLabel: 'Check capture', onAction: () => { refresh(); setNotice(online ? 'Capture ready: relay and extension online.' : 'Capture needs the relay and extension online.'); } }}
     network={{
       value: network,
@@ -223,7 +223,7 @@ export default function App() {
       canSkip: true, onContinue: () => setSetupSkipped(true),
       restricted: !status ? {
         title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
-        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'Your agent reaches this browser through your free Cloudflare relay. Add it in one tap, paste its link in Settings, then check again.',
+        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it, then check again.' : 'Open Settings, then Network. Tap Add free relay, paste the link Cloudflare gives you, tap Save & connect, then come back here.',
         actionLabel: 'Check again', onAction: () => refresh(),
       } : undefined,
     }}
