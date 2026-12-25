@@ -68,3 +68,15 @@ test('first relay code uses full-access pairing scopes, never hardcoded read-onl
   assert.ok(!app.includes("/pair/code', { scopes: ['browser:read'] }"), 'auto-mint must not hardcode read-only');
   assert.ok(app.includes("/pair/code', { scopes: pairingScopes }"));
 });
+
+test('relay setup is 1 tap OAuth, zero copy-paste on Home', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(app.includes("const ENTRY = 'https://browserpod.starfall.page'"));
+  assert.ok(app.includes('/start?nonce=') && app.includes('/result?nonce='));
+  assert.ok(app.includes('const addFreeRelay ='));
+  const home = app.slice(app.indexOf('const relaySetup'), app.indexOf('return <PodShell'));
+  assert.ok(!home.includes('<Input'), 'no paste field on Home setup card');
+  assert.ok(!app.includes('deploy.workers.cloudflare.com'), 'deploy button cannot return URL, removed');
+  assert.ok(!app.includes('paste its link'), 'no paste instruction');
+  assert.ok(fs.existsSync(new URL('../entry/worker.mjs', import.meta.url)));
+});

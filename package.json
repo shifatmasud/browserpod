@@ -8,13 +8,14 @@
     "start": "node companion/server.mjs",
     "stdio": "node companion/stdio.mjs",
     "build": "node scripts/build-extension.mjs",
-    "test": "node --test test/relay.test.mjs test/server.test.mjs test/server-robustness.test.mjs test/stdio.test.mjs test/ui.test.mjs test/sentry.test.mjs test/design-system.test.mjs",
+    "test": "node --test test/relay.test.mjs test/server.test.mjs test/server-robustness.test.mjs test/stdio.test.mjs test/ui.test.mjs test/sentry.test.mjs test/design-system.test.mjs test/entry.test.mjs",
     "test:e2e": "node test/e2e-chrome.mjs --evidence docs/proof",
     "test:e2e:dom": "node test/e2e-dom.mjs --evidence docs/proof",
     "build:ui": "npm --prefix ui run build",
     "lint:ds": "node scripts/lint-design-system.mjs",
     "lint:ds:self-test": "node scripts/lint-design-system.mjs --self-test",
-    "deploy:relay": "npx wrangler deploy"
+    "deploy:relay": "npx wrangler deploy",
+    "deploy:entry": "npx wrangler deploy -c entry/wrangler.toml"
   },
   "engines": {
     "node": ">=18"

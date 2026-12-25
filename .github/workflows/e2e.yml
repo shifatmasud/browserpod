@@ -33,6 +33,11 @@ jobs:
       - name: Design-system lint seeded-violation self-test
         run: npm run lint:ds:self-test
 
+      - name: Build UI (proves extension UI compiles)
+        run: |
+          npm --prefix ui ci
+          npm run build:ui
+
       - name: Unit tests
         run: npm test
 

@@ -1,0 +1,14 @@
+name = "browserpod-entry"
+main = "worker.mjs"
+compatibility_date = "2026-12-24"
+workers_dev = true
+# Custom domain: browserpod.starfall.page (route added in Cloudflare dashboard)
+# Secrets (never in repo): CLOUDFLARE_OAUTH_CLIENT_ID, ENTRY_SECRET
+
+[[durable_objects.bindings]]
+name = "RESULTS"
+class_name = "EntryResults"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EntryResults"]

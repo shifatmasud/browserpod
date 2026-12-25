@@ -14,6 +14,7 @@ type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; co
 const params = new URLSearchParams(location.search);
 const isOptions = location.pathname.includes('options') || params.get('mode') === 'options';
 const chromeApi = (globalThis as any).chrome?.storage?.local;
+const ENTRY = 'https://browserpod.starfall.page'; // 1-tap OAuth relay entry, zero copy-paste
 
 
 const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark', guard: true, control: true, keepAwake: true, autoUpdate: true, webhookUrl: '', webhookSecret: '', webhookApps: '' };
@@ -72,6 +73,7 @@ export default function App() {
   const [copied, setCopied] = useState('');
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [resetArmed, setResetArmed] = useState(false);
+  const [relayBusy, setRelayBusy] = useState(false);
 
   const refresh = useCallback(async (c = cfg): Promise<{ ok: boolean; online: boolean }> => {
     try {
@@ -165,21 +167,37 @@ export default function App() {
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
   const hasMcpUrl = isCompanion ? !!cleanUrl(cfg.companion) : !!(cleanUrl(cfg.relay) && cfg.room);
   const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : '—';
-  const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: tap Add free relay, paste its link, then Save & connect.'); };
+  const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: one tap, approve in Cloudflare, done.'); };
 
-  const openRelayDeploy = () => window.open('https://deploy.workers.cloudflare.com/?url=https://github.com/shifatmasud/browserpod', '_blank');
-  const saveNetwork = async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const { ok } = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Your pairing code is below.'); };
+  // 1 tap, zero copy-paste: entry worker provisions the relay into the
+  // user's own Cloudflare account via OAuth; extension polls the one-time
+  // result with its secret nonce and auto-saves. Manual link stays in Settings.
+  const addFreeRelay = async () => {
+    if (relayBusy) return;
+    setRelayBusy(true);
+    const nonce = hex(32);
+    window.open(`${ENTRY}/start?nonce=${nonce}`, '_blank');
+    setNotice('Approve in Cloudflare. This card connects itself — nothing to copy.');
+    try {
+      for (let i = 0; i < 150; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        const r = await fetch(`${ENTRY}/result?nonce=${nonce}`).catch(() => null);
+        if (!r?.ok) continue;
+        const j = await r.json().catch(() => null);
+        if (!j?.relayUrl) continue;
+        const c = await ensureIdentity({ ...cfg, mode: 'relay', relay: cleanUrl(j.relayUrl) });
+        setCfg(c); await saveCfg(c);
+        const { ok } = await refresh(c);
+        setNotice(ok ? 'Relay connected. Your pairing code is below.' : 'Relay added. Keep this browser open — it will connect itself.');
+        return;
+      }
+      setNotice('Relay setup did not finish. Tap Add free relay again, or add a relay link by hand in Settings.');
+    } finally { setRelayBusy(false); }
+  };
   const relaySetup = <div>
-    <Button variant="primary" size="L" label="Add free relay (one tap)" onClick={openRelayDeploy} />
-    <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Relay link</div>
-    <Input style={{ boxSizing: 'border-box' }} ariaLabel="Relay link" value={cfg.relay} placeholder="Paste the relay link Cloudflare gives you"
-      onChange={e => setCfg({ ...cfg, relay: e.target.value })} />
-    <div style={{ marginTop: S.L }}>
-      <Button variant="primary" size="L" label={status ? 'Save & reconnect' : 'Save & connect'} onClick={saveNetwork} />
-    </div>
-    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here. There is nothing else to copy.</p>
+    <Button variant="primary" size="L" label={relayBusy ? 'Connecting your relay…' : 'Add free relay (one tap)'} disabled={relayBusy} onClick={addFreeRelay} />
+    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>One tap. Approve in Cloudflare and your free relay is made on your own account. Nothing to copy or paste.</p>
   </div>;
-
   return <PodShell
     name="BrowserPod"
     icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={S.XL + S.XS} height={S.XL + S.XS} style={{borderRadius:R.M,display:'block'}} />}
@@ -240,7 +258,7 @@ export default function App() {
       canSkip: true, onContinue: () => setSetupSkipped(true),
       restricted: !status ? {
         title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
-        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it — this card checks itself.' : 'Tap Add free relay in the Relay step below, paste its link, then Save & connect — all on this card, no page switch.',
+        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it — this card checks itself.' : 'Tap Add free relay in the Relay step below and approve in Cloudflare — nothing to copy, no page switch.',
       } : undefined,
     }}
     debug={{
@@ -276,7 +294,7 @@ export default function App() {
       </section>
     </>}
     checks={[
-      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'Add your free relay, paste its link, then Save & connect.', extra: isCompanion ? undefined : relaySetup },
+      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'One tap: approve in Cloudflare, relay connects itself.', extra: isCompanion ? undefined : relaySetup },
       { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled. This card checks itself.' },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
         extra: <div>
