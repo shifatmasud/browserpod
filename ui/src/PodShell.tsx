@@ -90,6 +90,11 @@ export type PodShellProps = {
     onHostname: (v: string) => void;
     onSaveHostname: () => void;
     saveLabel?: string;
+    /* Progressive disclosure: manual hostname paste is advanced.
+       Hidden behind one text action until the owner asks for it;
+       the 1-tap path on Home stays the only primary action. */
+    advanced?: boolean;
+    advancedLabel?: string;
   };
   keepScreen: PodToggleRow;
   webhook: {
@@ -121,6 +126,7 @@ export type PodShellProps = {
 export default function PodShell(props: PodShellProps) {
   const { mode, page, paused } = props;
   const [checksChoice, setChecksChoice] = useState<boolean | null>(null);
+  const [networkOpen, setNetworkOpen] = useState(false);
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
   const card: React.CSSProperties = { background: p.Base.Surface[2], borderRadius: R.XL, padding: S.XL, boxSizing: 'border-box', minWidth: 0, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) };
@@ -305,6 +311,9 @@ export default function PodShell(props: PodShellProps) {
               <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </div>
             <div style={{ marginTop: S.XS }}>{body(props.network.helper)}</div>
+            {props.network.advanced && !networkOpen
+              ? <div style={{ marginTop: S.L }}>{textLink(props.network.advancedLabel ?? 'Advanced: add link by hand', () => setNetworkOpen(true))}</div>
+              : <>
             {props.settingsExtra}
             {divider}
             {fieldLabel(props.network.hostnameLabel, 0)}
@@ -312,6 +321,7 @@ export default function PodShell(props: PodShellProps) {
             <div style={{ marginTop: S.L }}>
               <Button variant="primary" size="L" label={props.network.saveLabel ?? 'Save & reconnect'} onClick={props.network.onSaveHostname} />
             </div>
+            </>}
           </section>
 
           <section style={card} aria-label="System checks">

@@ -74,6 +74,7 @@ export default function App() {
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [resetArmed, setResetArmed] = useState(false);
   const [relayBusy, setRelayBusy] = useState(false);
+  const [setupEscape, setSetupEscape] = useState(false); // secondary skip stays hidden until 1-tap fails
 
   const refresh = useCallback(async (c = cfg): Promise<{ ok: boolean; online: boolean }> => {
     try {
@@ -83,7 +84,8 @@ export default function App() {
         if (st.paused !== c.paused) { setCfg({ ...c, paused: st.paused }); saveCfg({ paused: st.paused }); }
         return { ok: true, online: !!st.extensionOnline };
       }
-      if (!cleanUrl(c.relay)) { setStatus(null); setNotice('No relay yet. Tap Add free relay on the setup card.'); return { ok: false, online: false }; }
+      // No relay yet: setup card carries the one action, no duplicate banner.
+      if (!cleanUrl(c.relay)) { setStatus(null); setNotice(''); return { ok: false, online: false }; }
       const id = await ensureIdentity({ ...c, relay: cleanUrl(c.relay) });
       if (id !== c) setCfg(id);
       await relayPost(id, '/register');
@@ -180,10 +182,19 @@ export default function App() {
     window.open(`${ENTRY}/start?nonce=${nonce}`, '_blank');
     setNotice('Approve in Cloudflare. This card connects itself — nothing to copy.');
     try {
+      let unreachable = 0;
       for (let i = 0; i < 150; i++) {
         await new Promise(r => setTimeout(r, 2000));
         const r = await fetch(`${ENTRY}/result?nonce=${nonce}`).catch(() => null);
-        if (!r?.ok) continue;
+        // Entry answers 202 while pending. Anything else 3x in a row
+        // means the entry is down: fail fast, reveal the manual path
+        // instead of spinning for 5 minutes.
+        if (!r || (r.status !== 202 && !r.ok)) {
+          if (++unreachable >= 3) { setSetupEscape(true); setNotice('Relay setup is not answering right now. Try again in a bit, or add a relay link by hand in Settings.'); return; }
+          continue;
+        }
+        unreachable = 0;
+        if (!r.ok) continue;
         const j = await r.json().catch(() => null);
         if (!j?.relayUrl) continue;
         const c = await ensureIdentity({ ...cfg, mode: 'relay', relay: cleanUrl(j.relayUrl) });
@@ -192,12 +203,13 @@ export default function App() {
         setNotice(ok ? 'Relay connected. Your pairing code is below.' : 'Relay added. Keep this browser open — it will connect itself.');
         return;
       }
+      setSetupEscape(true);
       setNotice('Relay setup did not finish. Tap Add free relay again, or add a relay link by hand in Settings.');
     } finally { setRelayBusy(false); }
   };
   const relaySetup = <div>
     <Button variant="primary" size="L" label={relayBusy ? 'Connecting your relay…' : 'Add free relay (one tap)'} disabled={relayBusy} onClick={addFreeRelay} />
-    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>One tap. Approve in Cloudflare and your free relay is made on your own account. Nothing to copy or paste.</p>
+    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Your free relay is made on your own Cloudflare account. Nothing to copy or paste.</p>
   </div>;
   return <PodShell
     name="BrowserPod"
@@ -241,6 +253,7 @@ export default function App() {
       onHostname: v => setCfg(isCompanion ? { ...cfg, companion: v } : { ...cfg, relay: v }),
       saveLabel: status ? 'Save & reconnect' : 'Save & connect',
       onSaveHostname: saveNetwork,
+      advanced: !isCompanion, advancedLabel: 'Advanced: add relay link by hand',
     }}
     keepScreen={{ label: 'Keep browser awake while controlling', body: 'Keeps this browser awake while an agent is in control. Pause releases it immediately.', on: keepAwake, onToggle: () => { const v = !keepAwake; setKeepAwake(v); saveCfg({ keepAwake: v }); } }}
     webhook={{
@@ -256,11 +269,9 @@ export default function App() {
     }}
     setup={setupSkipped ? undefined : {
       intro: 'Do these steps once. Then your agent can use this browser. Default is your free Cloudflare relay; the local app stays optional in Settings.',
-      canSkip: true, onContinue: () => setSetupSkipped(true),
-      restricted: !status ? {
-        title: isCompanion ? 'Start the local app first' : 'Add your free relay first',
-        body: isCompanion ? 'Your agent can only reach this browser while the local app is running. Start it — this card checks itself.' : 'Tap Add free relay in the Relay step below and approve in Cloudflare — nothing to copy, no page switch.',
-      } : undefined,
+      // One primary action only. No duplicate warning banner, and the
+      // skip link appears only if 1-tap setup actually fails.
+      canSkip: isCompanion || setupEscape, onContinue: () => setSetupSkipped(true),
     }}
     debug={{
       diagnostics,

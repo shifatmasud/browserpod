@@ -80,3 +80,27 @@ test('relay setup is 1 tap OAuth, zero copy-paste on Home', () => {
   assert.ok(!app.includes('paste its link'), 'no paste instruction');
   assert.ok(fs.existsSync(new URL('../entry/worker.mjs', import.meta.url)));
 });
+
+test('progressive disclosure: one primary on setup, manual paste advanced-only in Settings', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  const shell = fs.readFileSync(new URL('../ui/src/PodShell.tsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes('restricted:'), 'no duplicate warning banner above the one action');
+  assert.ok(app.includes('canSkip: isCompanion || setupEscape'), 'skip link hidden until 1-tap fails');
+  assert.ok(app.includes('setSetupEscape(true)'), 'failure reveals the escape');
+  assert.ok(app.includes("advanced: !isCompanion"), 'manual relay paste is advanced in relay mode');
+  assert.ok(shell.includes('props.network.advanced && !networkOpen'), 'Settings hides paste field until asked');
+  assert.ok(app.includes('unreachable >= 3'), 'entry-down fails fast, no 5-minute spin');
+});
+
+test('shipped bundle is fresh: exactly one main bundle, carries 1-tap entry, no paste UI', () => {
+  const assets = fs.readdirSync(new URL('../extension/assets/', import.meta.url));
+  const mains = assets.filter(f => /^main-[\w-]+\.js$/.test(f));
+  assert.equal(mains.length, 1, `stale bundles shipped: ${mains.join(', ')} (run npm run build:ui and commit the fresh bundle)`);
+  const popup = fs.readFileSync(new URL('../extension/popup.html', import.meta.url), 'utf8');
+  assert.ok(popup.includes(`assets/${mains[0]}`), 'popup.html references the shipped bundle');
+  const bundle = fs.readFileSync(new URL(`../extension/assets/${mains[0]}`, import.meta.url), 'utf8');
+  assert.ok(bundle.includes('browserpod.starfall.page'), 'bundle carries the 1-tap entry, not a stale build');
+  assert.equal(bundle.split('Add free relay (one tap)').length - 1, 1, 'exactly one relay button in shipped bundle');
+  assert.ok(!bundle.includes('Paste the relay link'), 'no paste-the-link UI in shipped bundle');
+  assert.ok(bundle.includes('Advanced: add relay link by hand'), 'manual paste behind Advanced in shipped bundle');
+});
