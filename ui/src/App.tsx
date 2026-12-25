@@ -290,9 +290,7 @@ export default function App() {
           <p style={{ margin: `${S.L}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste the relay link Cloudflare gives you below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
           <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
         </>}
-      </div>
-    }
-    settingsExtraAfter={isCompanion ? (
+        {isCompanion ? (
       <div aria-label="Local app key">
         <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
         <Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
@@ -302,5 +300,8 @@ export default function App() {
     ) : (
       <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here, so your relay knows this browser is yours. There is nothing else to copy.</p>
     )}
+      </div>
+    }
+
   />;
 }

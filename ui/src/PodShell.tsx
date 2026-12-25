@@ -65,7 +65,6 @@ export type PodShellProps = {
   onCopyCode: () => void;
   onNewCode: () => void;
   newCodeLabel?: string;
-  codeExtra?: React.ReactNode;
   /* Adapter slot inside Access & Protection (scope choice lives
      with access, never in the Pairing card). */
   accessExtra?: React.ReactNode;
@@ -107,7 +106,6 @@ export type PodShellProps = {
     restricted?: { title: string; body: string; actionLabel: string; onAction: () => void };
     tailnetHint?: { text: string; onClick: () => void } };
   settingsExtra?: React.ReactNode;
-  settingsExtraAfter?: React.ReactNode;
   /* Diagnostics only (shared shape); platform debug extras and
      reset ride the settingsAfter adapter slot, never new props. */
   debug?: {
@@ -245,7 +243,6 @@ export default function PodShell(props: PodShellProps) {
             </div>
             <div style={{ fontFamily: shadeFonts.Readable, fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S, color: p.Base.Content[1], margin: `${S.M}px 0 0` }}>{props.pairingCode}</div>
             {body(props.pairingHelper)}
-            {props.codeExtra}
             {divider}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L }}>
               {label('MCP URL')}
@@ -312,7 +309,6 @@ export default function PodShell(props: PodShellProps) {
             {divider}
             {fieldLabel(props.network.hostnameLabel, 0)}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.network.hostnameLabel} value={props.network.hostname} onChange={e => props.network.onHostname(e.target.value)} />
-            {props.settingsExtraAfter}
             <div style={{ marginTop: S.L }}>
               <Button variant="primary" size="L" label={props.network.saveLabel ?? 'Save & reconnect'} onClick={props.network.onSaveHostname} />
             </div>
