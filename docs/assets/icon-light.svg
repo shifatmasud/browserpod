@@ -6,5 +6,5 @@
 <g clip-path="url(#disc)" stroke="#ffffff" stroke-width="9"><path d="M96 90 L96 150 M96 90 L148 60 M96 90 L44 60" fill="none"/></g>
 <circle cx="96" cy="90" r="25" fill="#101216" stroke="#ffffff" stroke-width="9"/>
 <path d="M21 107 Q21 101 32 101 Q96 121 160 101 Q171 101 171 107 L171 112 A51 51 0 0 1 120 163 L72 163 A51 51 0 0 1 21 112 Z" fill="#c3c7ce"/>
-<rect x="82" y="127" width="28" height="9" rx="4.5" fill="#6a1b9a"/>
+<rect x="81.75" y="125.625" width="28.5" height="12" rx="6" fill="#6a1b9a"/>
 </svg>
