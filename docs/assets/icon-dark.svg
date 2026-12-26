@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-<!-- tile/head lines radial 120deg clipped/bowl identical all pods/pill color only -->
-<defs><clipPath id="disc"><circle cx="96" cy="90" r="58"/></clipPath></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><!-- anatomy: disc x35-157 L35 R35 top48 width122 r61 cy109; ring cy82 visible above bowl; bowl exact Droid in front, pill exact Droid shape color only -->
+<defs><clipPath id="disc"><circle cx="96" cy="109" r="61"/></clipPath><clipPath id="above-bowl"><rect width="192" height="101"/></clipPath></defs>
 <rect width="192" height="192" rx="42" fill="#0a0c0f"/>
-<circle cx="96" cy="90" r="58" fill="#f5f7fa"/>
-<g clip-path="url(#disc)" stroke="#0a0c0f" stroke-width="9"><path d="M96 90 L96 150 M96 90 L148 60 M96 90 L44 60" fill="none"/></g>
-<circle cx="96" cy="90" r="25" fill="#f5f7fa" stroke="#0a0c0f" stroke-width="9"/>
+<g clip-path="url(#above-bowl)"><circle cx="96" cy="109" r="61" fill="#f5f7fa"/>
+<g clip-path="url(#disc)" stroke="#0a0c0f" stroke-width="9"><path d="M96 82 L96 170 M96 82 L157 47 M96 82 L35 47" fill="none"/></g>
+<circle cx="96" cy="82" r="22" fill="#f5f7fa" stroke="#0a0c0f" stroke-width="9"/></g>
 <path d="M21 107 Q21 101 32 101 Q96 121 160 101 Q171 101 171 107 L171 112 A51 51 0 0 1 120 163 L72 163 A51 51 0 0 1 21 112 Z" fill="#343b44"/>
 <rect x="81.75" y="125.625" width="28.5" height="12" rx="6" fill="#ba68c8"/>
 </svg>
