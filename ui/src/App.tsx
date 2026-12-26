@@ -209,7 +209,7 @@ export default function App() {
   };
   const relaySetup = <div>
     <Button variant="primary" size="L" label={relayBusy ? 'Connecting your relay…' : 'Add free relay (one tap)'} disabled={relayBusy} onClick={addFreeRelay} />
-    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Your free relay is made on your own Cloudflare account. Nothing to copy or paste.</p>
+    <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>One tap: approve in Cloudflare and your free relay connects itself. Nothing to copy or paste.</p>
   </div>;
   return <PodShell
     name="BrowserPod"
@@ -268,7 +268,7 @@ export default function App() {
       onTest: async () => { if (!webhookSaved) { setNotice('Add an alert link and Save first. Then send a test.'); return; } try { const r = await fetch(webhookSaved, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(webhookSecret ? { 'x-browserpod-secret': webhookSecret } : {}) }, body: JSON.stringify({ tool: 'test', outcome: 'ok', at: new Date().toISOString() }) }); setNotice(r.ok ? 'Test alert sent to your link.' : 'Your link answered ' + r.status + '. Check it and Save again.'); } catch { setNotice('Could not reach your alert link. Check it and Save again.'); } },
     }}
     setup={setupSkipped ? undefined : {
-      intro: 'Do these steps once. Then your agent can use this browser. Default is your free Cloudflare relay; the local app stays optional in Settings.',
+      intro: 'Two steps once. Then your agent can use this browser.',
       // One primary action only. No duplicate warning banner, and the
       // skip link appears only if 1-tap setup actually fails.
       canSkip: isCompanion || setupEscape, onContinue: () => setSetupSkipped(true),
@@ -282,7 +282,6 @@ export default function App() {
     settingsAfter={<>
       <section style={card} aria-label="Recent activity">
         <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
-        <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{`${paused ? 'Paused' : online ? 'Live' : 'Offline'} \u00b7 v${version} \u00b7 ${isCompanion ? 'Companion' : 'Relay'} ${status ? 'running' : 'offline'} \u00b7 Extension ${online ? 'online' : 'offline'}`}</p>
         <div style={{ display: 'grid', gap: S.S, marginTop: S.L }}>
           {((status?.activity ?? []).length ? (status?.activity ?? []).map(x => `${new Date(x.at).toLocaleString()} \u00b7 ${x.tool} \u00b7 ${x.scope}${x.textLength !== undefined ? ` \u00b7 typed ${x.textLength} chars` : ''} \u00b7 ${x.outcome}`) : ['No tool calls yet.']).map((line, i) => (
             <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
@@ -309,43 +308,20 @@ export default function App() {
     // inside the extension, so it can never be a user action; whether
     // the background is connected is already the Relay step's state.
     checks={[
-      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'One tap: approve in Cloudflare, relay connects itself.', extra: isCompanion ? undefined : relaySetup },
+      { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : undefined, extra: isCompanion ? undefined : relaySetup },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
         extra: <div>
           <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
           <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
         </div> },
     ]}
-    settingsExtra={
-      <div aria-label="Setup instructions">
-        <h2 style={{ margin: `${S.L}px 0 0`, fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight, lineHeight: T.Title.S.lineHeight }}>Setup</h2>
-        {isCompanion ? <>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>1. Start the local app on this computer.</p>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>2. Paste its link and key below, then {status ? 'Save & reconnect' : 'Save & connect'}.</p>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>3. Go to Home. Give your agent the pairing code there within 5 minutes.</p>
-          <div style={{ marginTop: S.L }}>
-            <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
-              onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
-          </div>
-        </> : <>
-          <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Relay setup lives on the Home setup card — one Add free relay button there. Here you can change the relay link above and Save.</p>
-          <div style={{ marginTop: S.L }}>
-            <Button variant="secondary" size="L" customFill={p.Base.Surface[1]} label="Full setup guide"
-              onClick={() => window.open('https://github.com/shifatmasud/browserpod#setup', '_blank')} />
-          </div>
-        </>}
-        {isCompanion ? (
+    settingsExtra={isCompanion ? (
       <div aria-label="Local app key">
         <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
         <Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
           onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
         <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on this computer.</p>
       </div>
-    ) : (
-      <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Saving also makes a private key for this browser and stores it here, so your relay knows this browser is yours. There is nothing else to copy.</p>
-    )}
-      </div>
-    }
-
+    ) : undefined}
   />;
 }

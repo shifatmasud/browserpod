@@ -29,7 +29,7 @@ test('extension ships React popup + options built from Shade-DS ui source', () =
     '../ui/src/components/core/SegmentedTab.tsx', '../ui/src/components/core/Input.tsx'])
     assert.ok(fs.existsSync(new URL(f, import.meta.url)), f);
   const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../ui/src/PodShell.tsx', import.meta.url), 'utf8');
-  for (const word of ['Home','Settings','Paused','Resume','Pairing code','MCP URL','Access & Protection','Connected clients','Revoke All','Protect sensitive pages','Control indicator','Screenshots','Network','Save & reconnect','Activity alerts','System checks','browser:read','Recent activity','Error reports','Check update','Finish setup','Do these steps once. Then your agent can use this browser.','Debug console','Copy help info','Copy setup prompt','Copy first prompt','Paste the setup prompt into Muse, Grok Bot or another agent.','Clear activity','Automatic update checks','Reset pairing','Test relay','Cloudflare Relay','Relay link','Local Companion','Local app key','Test local app','Setup instructions','Add free relay (one tap)'])
+  for (const word of ['Home','Settings','Paused','Resume','Pairing code','MCP URL','Access & Protection','Connected clients','Revoke All','Protect sensitive pages','Control indicator','Screenshots','Network','Save & reconnect','Activity alerts','System checks','browser:read','Recent activity','Error reports','Check update','Finish setup','Two steps once. Then your agent can use this browser.','Debug console','Copy help info','Copy setup prompt','Copy first prompt','Paste the setup prompt into Muse, Grok Bot or another agent.','Clear activity','Automatic update checks','Reset pairing','Test relay','Cloudflare Relay','Relay link','Local Companion','Local app key','Test local app','Add free relay (one tap)'])
     assert.ok(app.includes(word), word);
   assert.ok(!/border:\s*['"`]?\d/.test(app), 'no plain CSS borders in App');
   assert.ok(!app.includes('<footer') && !app.includes('fork proposal'), 'no bottom text');
@@ -116,4 +116,17 @@ test('shipped bundle is fresh: exactly one main bundle, carries 1-tap entry, no 
   assert.equal(bundle.split('Add free relay (one tap)').length - 1, 1, 'exactly one relay button in shipped bundle');
   assert.ok(!bundle.includes('Paste the relay link'), 'no paste-the-link UI in shipped bundle');
   assert.ok(bundle.includes('Advanced: add relay link by hand'), 'manual paste behind Advanced in shipped bundle');
+});
+
+test('zero-ROI duplicates removed: Settings setup block, activity status line', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes('Full setup guide'), 'no duplicate setup-guide buttons in Settings');
+  assert.ok(!app.includes('Setup instructions'), 'no duplicate Settings setup block');
+  assert.ok(app.includes('aria-label="Local app key"'), 'companion key field kept');
+  assert.ok(app.includes('Two steps once'), 'intro matches the two real steps');
+  assert.ok(app.includes('useState(true); // default read+write full access'), 'Access full-access default kept');
+  const assets = fs.readdirSync(new URL('../extension/assets/', import.meta.url));
+  const bundle = fs.readFileSync(new URL(`../extension/assets/${assets.find(f => /^main-[\w-]+\.js$/.test(f))}`, import.meta.url), 'utf8');
+  assert.ok(!bundle.includes('Full setup guide'), 'shipped bundle has no duplicate guide buttons');
+  assert.ok(bundle.includes('Two steps once'), 'shipped bundle carries two-step setup');
 });
