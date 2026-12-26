@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+<!-- layered: tile / glyph (optical-matched to DroidPod head 117px) / bowl / pill -->
+<rect width="192" height="192" rx="42" fill="#ffffff"/>
+<circle cx="96" cy="79" r="53" fill="#101216"/>
+<g stroke="#ffffff" stroke-width="10"><circle cx="96" cy="79" r="24" fill="#101216"/>
+<path d="M75 66 L51 52 M117 66 L141 52 M96 103 L96 132" fill="none"/></g>
+<path d="M22 101 Q96 124 170 101 C170 140 140 164 96 164 C52 164 22 140 22 101 Z" fill="#c3c7ce"/>
+<rect x="82" y="126" width="28" height="11" rx="5.5" fill="#6a1b9a"/>
+</svg>
