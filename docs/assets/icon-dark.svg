@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-<!-- layered: tile / head scaled up + offset down / bowl LOCKED perfect untouched / pill -->
+<!-- tile/head lines radial 120deg clipped/bowl identical all pods/pill color only -->
+<defs><clipPath id="disc"><circle cx="96" cy="90" r="58"/></clipPath></defs>
 <rect width="192" height="192" rx="42" fill="#0a0c0f"/>
 <circle cx="96" cy="90" r="58" fill="#f5f7fa"/>
-<g stroke="#0a0c0f" stroke-width="10"><circle cx="96" cy="90" r="26" fill="#f5f7fa"/>
-<path d="M73 77 L46 62 M119 77 L146 62 M96 116 L96 148" fill="none"/></g>
+<g clip-path="url(#disc)" stroke="#0a0c0f" stroke-width="9"><path d="M96 90 L96 150 M96 90 L148 60 M96 90 L44 60" fill="none"/></g>
+<circle cx="96" cy="90" r="25" fill="#f5f7fa" stroke="#0a0c0f" stroke-width="9"/>
 <path d="M22 101 Q96 124 170 101 L170 118 Q170 164 124 164 L68 164 Q22 164 22 118 Z" fill="#343b44"/>
-<rect x="82" y="126" width="28" height="11" rx="5.5" fill="#d9a7f7"/>
+<rect x="82" y="126" width="28" height="11" rx="5.5" fill="#ba68c8"/>
 </svg>
