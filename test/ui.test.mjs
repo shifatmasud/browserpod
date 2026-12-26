@@ -10,7 +10,7 @@ test('relay status: owner-only, clients/scopes/activity, no typed text or secret
   assert.match(code, /^\d{6}$/);
   const pair = await core.pair(code, 'agent-a', ['browser:read', 'browser:control']);
   const st = await core.status('dev-secret');
-  assert.equal(st.version, '0.2.0'); assert.equal(st.paused, false);
+  assert.equal(st.version, '0.2.1'); assert.equal(st.paused, false);
   assert.equal(st.clients.length, 1); assert.deepEqual(st.clients[0].scopes, ['browser:read', 'browser:control']);
   assert.ok(st.clients[0].id); assert.equal(st.sentry.configured, false);
   assert.ok(!JSON.stringify(st).includes(pair.token) && !JSON.stringify(st).includes('tokenHash'));

@@ -1,0 +1,39 @@
+name: release
+# Auto latest installer on every shipping push to main (rolling prerelease
+# `latest`), plus a proper semver release on v* tags.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      - name: Build zips
+        run: |
+          node scripts/build-extension.mjs
+          (cd dist/browserpod-extension && zip -qr ../browserpod-chrome.zip .)
+          (cd dist/browserpod-firefox && zip -qr ../browserpod-firefox.zip .)
+          cd dist && sha256sum browserpod-chrome.zip browserpod-firefox.zip > SHA256SUMS && ls -la
+      - name: Publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -e
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            gh release create "$GITHUB_REF_NAME" dist/browserpod-chrome.zip dist/browserpod-firefox.zip dist/SHA256SUMS --title "BrowserPod $GITHUB_REF_NAME" --generate-notes
+          else
+            gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --title "BrowserPod latest (main)" --notes "Rolling installer from main. Semver releases are the stable channel."
+            gh release upload latest dist/browserpod-chrome.zip dist/browserpod-firefox.zip dist/SHA256SUMS --clobber
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null || true
+          fi

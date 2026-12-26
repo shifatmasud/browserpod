@@ -5,7 +5,7 @@ const TOOLS=new Set(['browser_status','browser_tabs','browser_snapshot','browser
 const EXPECTED=/^(extension_offline|extension_timeout|paused|scope_required|device_auth|bad_pairing_code|device_already_claimed)/;
 export function sentryDsn(env={}){const d=env.BROWSERPOD_SENTRY_DSN||env.SENTRY_DSN||'';
   try{const u=new URL(d);return u.protocol==='https:'&&u.username?d:''}catch{return ''}}
-export function createSentry({dsn='',version='0.2.0',fetchImpl=globalThis.fetch}={}){
+export function createSentry({dsn='',version='0.2.1',fetchImpl=globalThis.fetch}={}){
   const valid=sentryDsn({SENTRY_DSN:dsn});
   return {configured:!!valid,
     async capture(error,{tool='handler'}={}){
