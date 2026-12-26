@@ -85,8 +85,18 @@ export async function provisionRelay({ fetchFn = fetch, token, accountId, source
 export async function handle(req, env, { fetchFn = fetch, store } = {}) {
   const u = new URL(req.url);
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-  if (u.pathname === '/' || u.pathname === '/health')
+  if (u.pathname === '/health')
     return json({ name: 'browserpod-entry', ok: true, configured: !!(env.CLOUDFLARE_OAUTH_CLIENT_ID && env.ENTRY_SECRET) });
+  if (u.pathname === '/') { // landing at custom domain, health stays JSON
+    try {
+      const r = await fetchFn(`${SOURCE}/docs/index.html`);
+      if (r.ok) {
+        const html = (await r.text()).replaceAll('"assets/', '"https://shifatmasud.github.io/browserpod/assets/');
+        return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+      }
+    } catch {}
+    return new Response(null, { status: 302, headers: { Location: 'https://shifatmasud.github.io/browserpod/', 'Cache-Control': 'no-store' } });
+  }
   if (u.pathname === '/start') {
     const nonce = u.searchParams.get('nonce') || '';
     if (!validNonce(nonce)) return page('BrowserPod relay', 'This setup link is invalid. Go back to BrowserPod and tap Add free relay again.', 400);

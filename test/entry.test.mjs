@@ -69,3 +69,13 @@ test('provision update path skips migration', async () => {
   assert.equal(out.updated, true);
   assert.ok(!metadata.includes('migrations'));
 });
+
+test('root serves landing HTML, health stays JSON', async () => {
+  const fetchFn = async () => new Response('<title>BrowserPod</title><img src="assets/icon-stylized-dark.svg">');
+  const root = await handle(new Request('https://browserpod.starfall.page/'), env, { fetchFn, store: memStore() });
+  assert.equal(root.status, 200);
+  assert.match(root.headers.get('content-type'), /text\/html/);
+  assert.match(await root.text(), /shifatmasud\.github\.io\/browserpod\/assets\//);
+  const health = await handle(new Request('https://browserpod.starfall.page/health'), env, { fetchFn, store: memStore() });
+  assert.equal((await health.json()).configured, true);
+});
