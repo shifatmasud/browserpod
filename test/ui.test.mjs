@@ -92,6 +92,19 @@ test('progressive disclosure: one primary on setup, manual paste advanced-only i
   assert.ok(app.includes('unreachable >= 3'), 'entry-down fails fast, no 5-minute spin');
 });
 
+test('setup is Relay + Pair only, no redundant Extension step', () => {
+  const app = fs.readFileSync(new URL('../ui/src/App.tsx', import.meta.url), 'utf8');
+  assert.ok(!app.includes("{ label: 'Extension'"), 'UI runs inside the extension; Extension step is functionless');
+  assert.ok(!app.includes('Extension is offline'), 'offline means relay not connected, say that instead');
+  const checks = app.slice(app.indexOf('checks={['), app.indexOf('settingsExtra='));
+  assert.equal(checks.split('{ label:').length - 1, 2, 'exactly two setup steps');
+  assert.ok(checks.includes("'Relay'") && checks.includes("'Pair a client'"));
+  const assets = fs.readdirSync(new URL('../extension/assets/', import.meta.url));
+  const bundle = fs.readFileSync(new URL(`../extension/assets/${assets.find(f => /^main-[\w-]+\.js$/.test(f))}`, import.meta.url), 'utf8');
+  assert.ok(!bundle.includes('This card checks itself'), 'shipped bundle has no Extension step');
+  assert.ok(!bundle.includes('Extension is offline'), 'shipped bundle has no fake extension-offline alert');
+});
+
 test('shipped bundle is fresh: exactly one main bundle, carries 1-tap entry, no paste UI', () => {
   const assets = fs.readdirSync(new URL('../extension/assets/', import.meta.url));
   const mains = assets.filter(f => /^main-[\w-]+\.js$/.test(f));

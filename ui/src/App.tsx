@@ -216,9 +216,9 @@ export default function App() {
     icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={S.XL + S.XS} height={S.XL + S.XS} style={{borderRadius:R.M,display:'block'}} />}
     mode={mode} onToggleMode={() => { const m = mode === 'dark' ? 'light' : 'dark'; setMode(m); saveCfg({ theme: m }); }}
     page={page} onPage={setPage} paused={paused} offline={!online} notice={notice} maxWidth={isOptions ? S['14XL'] + S['13XL'] + S['10XL'] + S['8XL'] + S['3XL'] : S['14XL'] + S['13XL'] + S['3XL']}
-    pauseBody={paused ? 'Your agent cannot use this browser until you resume.' : online ? 'Your agent can use this browser with the access you gave it.' : 'Relay or extension is offline. Add your free relay on the setup card and keep this browser open.'}
+    pauseBody={paused ? 'Your agent cannot use this browser until you resume.' : online ? 'Your agent can use this browser with the access you gave it.' : 'Not connected yet. Add your free relay on the setup card below.'}
     onPauseToggle={() => setPaused(!paused)}
-    alert={!online ? { text: 'Extension is offline.', actionLabel: 'Fix', onAction: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? 'Extension is online now.' : 'Still offline. Keep this browser open with the extension enabled.'); } } : undefined}
+    alert={!online && setupSkipped ? { text: 'Not connected yet.', actionLabel: 'Fix', onAction: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? 'Connected now.' : 'Still not connected. Finish setup on Home: add your free relay, then pair.'); } } : undefined}
     pairingCode={pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '··· ···'}
     pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
     codeCopied={copied === 'code'} onCopyCode={() => pairingCode ? copy('code', pairingCode) : needRelayFirst()}
@@ -305,9 +305,11 @@ export default function App() {
         </div>
       </section>
     </>}
+    // Two steps only: Relay + Pair. No Extension step — this UI runs
+    // inside the extension, so it can never be a user action; whether
+    // the background is connected is already the Relay step's state.
     checks={[
       { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : 'One tap: approve in Cloudflare, relay connects itself.', extra: isCompanion ? undefined : relaySetup },
-      { label: 'Extension', ok: online, detail: 'Keep this browser open with the BrowserPod extension enabled. This card checks itself.' },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
         extra: <div>
           <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
