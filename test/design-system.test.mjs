@@ -40,8 +40,31 @@ test('HoverPillRows is canonical shared pill glide, used by PodShell check/step 
   assert.ok(!/animate=\{\{[^}]*\b(top|left|width|height):/.test(hover), 'no layout-animated hover layer');
   assert.ok(!/stiffness: 500/.test(hover), 'old Select spring removed');
   const shell = fs.readFileSync(new URL('../ui/src/PodShell.tsx', import.meta.url), 'utf8');
-  assert.equal(shell.split('<HoverPillRows pillRadius={R.Full}').length - 1, 2, 'setup steps + system checks');
-  assert.equal(shell.split('data-hover-row').length - 1, 4, 'every check/step row variant');
+  // Check items are expandable cards, not buttons/pills: StateLayer
+  // radius is the card Radius.L in both lists, never Radius.Full
+  // (full pill corners peeked outside the Radius.L card border).
+  assert.equal(shell.split('<HoverPillRows pillRadius={R.L}').length - 1, 2, 'setup + settings check cards, SL clipped to card Radius.L');
+  assert.ok(!shell.includes('pillRadius={R.Full}'), 'no full-pill StateLayer on check cards');
+  assert.equal(shell.split('data-hover-row data-check-card').length - 1, 1, 'one shared check-card renderer, whole card is the hover row');
+  assert.match(shell, /borderRadius: R\.L, boxSizing: 'border-box', minWidth: 0/, 'check card radius L');
+  assert.match(shell, /aria-expanded=\{open\}/, 'expandable card header state');
+  assert.match(shell, /minHeight: S\['5XL'\]/, 'check card header >=48 touch target');
+  // Header is a plain div (Shade Accordion pattern), never a Button.
+  const cardFn = shell.slice(shell.indexOf('const checkCard'), shell.indexOf('return (\n    <main'));
+  const header = cardFn.slice(cardFn.indexOf('tabIndex={0}'), cardFn.indexOf('<AnimatePresence'));
+  assert.ok(!header.includes('<Button'), 'check card header is not a button');
+  assert.match(cardFn, /<Plus size=\{S\.L\} weight="bold" \/>/, 'Shade Accordion Plus affordance');
+  assert.match(cardFn, /animate=\{\{ rotate: open \? 45 : 0 \}\}/, 'Plus morph-rotates');
+  // Morph layout, no jumpcut, zero fade: height-only Time.3x
+  // easeOutBack (exact Shade Accordion), fully opaque.
+  assert.match(cardFn, /initial=\{\{ height: 0 \}\} animate=\{\{ height: 'auto' \}\} exit=\{\{ height: 0 \}\}/, 'content height morph');
+  assert.match(cardFn, /ease: \[0\.34, 1\.25, 0\.64, 1\]/, 'exact Shade Accordion easeOutBack');
+  assert.ok(!/opacity/.test(cardFn), 'zero fade in check card expand');
+  // Nested propagation: HoverPillRows re-measures on resize frames
+  // so the StateLayer morphs with its parent card, full area.
+  assert.match(hover, /new ResizeObserver/, 'SL tracks card morph');
+  assert.match(hover, /observeRow\(next\)/, 'hovered card observed');
+  assert.match(hover, /ro\.observe\(containerRef\.current\)/, 'sibling shifts re-measure');
 });
 
 test('zero opacity animation and no Content3 text in ui/src', () => {

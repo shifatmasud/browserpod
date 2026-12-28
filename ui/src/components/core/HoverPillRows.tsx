@@ -20,8 +20,16 @@
  * Touch scrub: drag over rows moves the same layer, lift/leave/
  * scroll-cancel shrinks it, tap opens, drag never navigates,
  * vertical scroll never blocked (passive, no preventDefault).
+ * Check items are expandable cards, not buttons (Shifat
+ * 2026-12-29): the row is the whole card, pillRadius is the card
+ * Radius.L, and the StateLayer covers the full card area clipped
+ * to that radius — never a Radius.Full pill peeking outside the
+ * card corners. A ResizeObserver re-measures the hovered card
+ * (and its container, for sibling shifts) on every morph frame,
+ * so the layer tracks the expand/collapse height animation and
+ * covers the full area mid-morph too, with zero fade.
  */
-import React, { createContext, useContext, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
 import { shadeStateLayerTransition, shadeTokens } from '../../theme';
@@ -90,6 +98,40 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
     };
   };
 
+  // Morph tracking: expanding/collapsing a check card animates its
+  // height (and shifts siblings). Re-measure on every resize frame
+  // so the StateLayer always covers the full card area, clipped to
+  // the card radius, instead of the stale pre-morph rect.
+  const roRef = useRef<ResizeObserver | null>(null);
+  const observedRowRef = useRef<HTMLElement | null>(null);
+  const syncRect = () => {
+    const row = rowRef.current;
+    if (!row || !containerRef.current || !containerRef.current.contains(row)) return;
+    const r = measure(row);
+    const prev = rectRef.current;
+    if (!prev || Math.abs(prev.top - r.top) > 0.5 || Math.abs(prev.left - r.left) > 0.5
+      || Math.abs(prev.width - r.width) > 0.5 || Math.abs(prev.height - r.height) > 0.5
+      || prev.radius !== r.radius) {
+      rectRef.current = r; setRect(r);
+    }
+  };
+  const observeRow = (row: HTMLElement | null) => {
+    const ro = roRef.current; if (!ro) return;
+    if (observedRowRef.current && observedRowRef.current !== row) ro.unobserve(observedRowRef.current);
+    observedRowRef.current = row;
+    if (row) ro.observe(row);
+  };
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncRect());
+    roRef.current = ro;
+    if (containerRef.current) ro.observe(containerRef.current);
+    if (rowRef.current) observeRow(rowRef.current);
+    return () => { ro.disconnect(); roRef.current = null; observedRowRef.current = null; };
+    // syncRect/observeRow read refs only; one observer per container.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handlePointerOver = (e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
     const el = (e.target as HTMLElement).closest?.('[data-hover-row]') as HTMLElement | null;
@@ -105,7 +147,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
     }
     trackPointer(e.clientX, e.clientY);
     if (next !== rowRef.current) {
-      rowRef.current = next;
+      rowRef.current = next; observeRow(next);
       const r = measure(next); rectRef.current = r; setRect(r);
     }
     setVisible(true);
@@ -127,7 +169,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
     const r = next.getBoundingClientRect();
     trackPointer(r.left + r.width / 2, r.top + r.height / 2);
     if (next !== rowRef.current) {
-      rowRef.current = next;
+      rowRef.current = next; observeRow(next);
       const rect = measure(next); rectRef.current = rect; setRect(rect);
     }
     setVisible(true);
@@ -148,7 +190,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
   const showRow = (row: HTMLElement | null) => {
     if (!row) { leave(); return; }
     if (row !== rowRef.current) {
-      rowRef.current = row;
+      rowRef.current = row; observeRow(row);
       const r = measure(row); rectRef.current = r; setRect(r);
     }
     setVisible(true);

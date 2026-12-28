@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Sun, Moon, Check, Circle } from '@phosphor-icons/react';
+import { Sun, Moon, Check, Circle, Plus } from '@phosphor-icons/react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import Button from './components/core/Button';
 import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
@@ -127,6 +128,10 @@ export type PodShellProps = {
 export default function PodShell(props: PodShellProps) {
   const { mode, page, paused } = props;
   const [checksChoice, setChecksChoice] = useState<boolean | null>(null);
+  // Per-check-card expand overrides; default follows state (setup:
+  // current step open, settings: not-ready open) until tapped.
+  const [checkOpen, setCheckOpen] = useState<Record<string, boolean>>({});
+  const reducedMotion = useReducedMotion();
   const [networkOpen, setNetworkOpen] = useState(false);
   const p = getShadePalette(mode);
   const S = shadeTokens.Space, R = shadeTokens.Radius, T = shadeTokens.Type.Readable;
@@ -169,6 +174,67 @@ export default function PodShell(props: PodShellProps) {
     ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
     : <Circle size={S.XL + S.XS} weight="bold" color={i === currentStep ? p.Success.Content[1] : p.Base.Content[2]} />;
 
+  /* Check items are expandable cards, not buttons (Shifat
+     2026-12-29). Exact Shade-DS Accordion pattern adapted to a
+     card: header is a plain div (never <Button>, never a pill),
+     Plus morph-rotates 45deg, content morphs height-only at
+     Time.3x easeOutBack, fully opaque, zero fade/blur/y-slide.
+     The whole card is the data-hover-row at Radius.L, so the one
+     shared StateLayer covers the full card area (header + expanded
+     content) clipped to Radius.L — no pill corners peeking out.
+     Layout morph propagates through nested layers: content height
+     morphs, the card and siblings glide with it in flow, and
+     HoverPillRows re-measures the card every morph frame so the
+     StateLayer morphs with its parent card, no nested jumpcut. */
+  const checkCard = (c: PodCheck, section: 'setup' | 'settings', defaultOpen: boolean,
+    actionVariant: 'primary' | 'secondary', icon: React.ReactNode, emphasis: boolean) => {
+    const key = `${section}:${c.label}`;
+    const open = checkOpen[key] ?? defaultOpen;
+    const toggle = () => setCheckOpen(prev => ({ ...prev, [key]: !open }));
+    const showExtra = section === 'setup' && !!c.extra;
+    const hasContent = !!(c.detail || showExtra || (c.actionLabel && c.onAction) || c.subDone || c.subProgress || c.waiting);
+    const contentId = `check-${section}-${c.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    return (
+      <div key={c.label} data-hover-row data-check-card={section} data-check-open={open}
+        style={{ position: 'relative', zIndex: 1, borderRadius: R.L, boxSizing: 'border-box', minWidth: 0, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
+        <div tabIndex={0} aria-expanded={open} aria-controls={contentId} aria-label={`${c.label} details`}
+          onClick={toggle}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}
+          style={{ display: 'flex', alignItems: 'center', gap: S.M, minHeight: S['5XL'], padding: `${S.M}px ${S.L}px`, boxSizing: 'border-box', cursor: 'pointer', userSelect: 'none', WebkitTapHighlightColor: 'transparent', borderRadius: R.L }}>
+          {icon}
+          <span style={{ flex: 1, minWidth: 0, color: p.Base.Content[1], fontSize: T.Body.L.fontSize, lineHeight: T.Body.L.lineHeight, fontWeight: emphasis || open ? T.Title.M.fontWeight : T.Body.L.fontWeight }}>{c.label}</span>
+          <motion.span aria-hidden="true" initial={false}
+            animate={{ rotate: open ? 45 : 0 }}
+            transition={reducedMotion ? { duration: 0 } : { duration: shadeTokens.Time['3x'] / 1000, ease: [0.4, 0, 0.2, 1] }}
+            style={{ flex: 'none', display: 'flex', color: open ? p.Base.Content[1] : p.Base.Content[2] }}>
+            <Plus size={S.L} weight="bold" />
+          </motion.span>
+        </div>
+        <AnimatePresence initial={false}>
+          {open && (
+            <motion.div key="content" id={contentId}
+              initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }}
+              transition={{ height: reducedMotion ? { duration: 0 } : { duration: shadeTokens.Time['3x'] / 1000, ease: [0.34, 1.25, 0.64, 1] } }}
+              style={{ overflow: 'hidden', borderRadius: R.L }}>
+              <div style={{ padding: `0 ${S.L}px ${S.L}px`, boxSizing: 'border-box' }}>
+                <div style={{ marginLeft: S['3XL'], minWidth: 0 }}>
+                  {c.detail ? body(c.detail) : !hasContent ? body(c.ok ? 'Ready. Nothing to do here.' : 'Not ready yet.') : null}
+                  {c.subDone && body(c.subDone)}
+                  {c.subProgress && body(c.subProgress)}
+                  {c.waiting && body('Waiting…')}
+                  {showExtra && <div style={{ marginTop: c.detail ? S.L : 0 }}>{c.extra}</div>}
+                  {c.actionLabel && c.onAction && <div style={{ marginTop: S.L }}>
+                    <Button variant={actionVariant} size="L" label={c.actionLabel} onClick={c.onAction} />
+                  </div>}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    );
+  };
+
   return (
     <main style={{ WebkitTapHighlightColor: 'transparent', minHeight: '100dvh', background: p.Base.Surface[1], color: p.Base.Content[1], fontFamily: shadeFonts.Readable, padding: `${S.L}px ${S.L}px ${S.XL}px`, boxSizing: 'border-box' }}>
       <div style={{ maxWidth: props.maxWidth ?? (S['14XL'] + S['13XL'] + S['3XL']), width: '100%', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: prox.card, boxSizing: 'border-box' }}>
@@ -199,25 +265,8 @@ export default function PodShell(props: PodShellProps) {
               {body(props.setup.restricted.body)}
               {props.setup.restricted.actionLabel && props.setup.restricted.onAction && <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.restricted.actionLabel} onClick={props.setup.restricted.onAction} /></div>}
             </div>}
-            <HoverPillRows pillRadius={R.Full} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
-              {props.checks.map((c, i) => i === currentStep ? (
-                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
-                    {stepIcon(c, i)}
-                    <span style={{ fontSize: T.Body.L.fontSize, fontWeight: T.Title.M.fontWeight }}>{c.label}</span>
-                  </div>
-                  {c.detail && <div style={{ marginLeft: S['3XL'] }}>{body(c.detail)}</div>}
-                  {c.extra && <div style={{ margin: `${S.L}px 0 0 ${S['3XL']}px` }}>{c.extra}</div>}
-                  {c.actionLabel && c.onAction && <div style={{ margin: `${S.L}px 0 0 ${S['3XL']}px` }}>
-                    <Button variant="primary" size="L" label={c.actionLabel} onClick={c.onAction} />
-                  </div>}
-                </div>
-              ) : (
-                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: S.M, padding: `${S.S}px ${S.L}px`, borderRadius: R.Full }}>
-                  {stepIcon(c, i)}
-                  <span style={{ color: p.Base.Content[2], fontSize: T.Body.L.fontSize }}>{c.label}</span>
-                </div>
-              ))}
+            <HoverPillRows pillRadius={R.L} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
+              {props.checks.map((c, i) => checkCard(c, 'setup', i === currentStep, 'primary', stepIcon(c, i), i === currentStep))}
             </HoverPillRows>
           </section>
           {props.setup.tailnetHint && <div style={{ marginTop: S.L }}><Button variant="tertiary" size="M" customColor={p.Base.Content[2]} onClick={props.setup.tailnetHint.onClick}><span style={{ display: 'block', flex: 1, minWidth: 0, whiteSpace: 'normal', textAlign: 'left' }}>{props.setup.tailnetHint.text}</span></Button></div>}
@@ -330,27 +379,21 @@ export default function PodShell(props: PodShellProps) {
               {title('System checks')}
               {textLink(`${ready}/${props.checks.length} ready · ${checksOpen ? 'Hide' : 'Show'}`, () => setChecksOpen(!checksOpen), ready === props.checks.length ? p.Success.Content[1] : p.Warning.Content[1])}
             </div>
-            {checksOpen && <HoverPillRows pillRadius={R.Full} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
-              {props.checks.map(c => c.ok ? (
-                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: S.M, padding: `${S.S}px ${S.L}px`, borderRadius: R.Full }}>
-                  <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Check size={S.L} weight="bold" />
-                  </span>
-                  <span style={{ color: p.Base.Content[2], fontSize: T.Body.L.fontSize }}>{c.label}</span>
-                </div>
-              ) : (
-                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
-                    <Circle size={S.XL + S.XS} weight="bold" color={p.Success.Content[1]} />
-                    <span style={{ fontSize: T.Body.L.fontSize }}>{c.label}</span>
-                  </div>
-                  {c.detail && <div style={{ marginLeft: S['3XL'] }}>{body(c.detail)}</div>}
-                  {c.actionLabel && c.onAction && <div style={{ margin: `${S.L}px 0 0 ${S['3XL']}px` }}>
-                    <Button variant="secondary" size="L" label={c.actionLabel} onClick={c.onAction} />
-                  </div>}
-                </div>
-              ))}
-            </HoverPillRows>}
+            <AnimatePresence initial={false}>
+              {checksOpen && (
+                <motion.div key="checks" initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }}
+                  transition={{ height: reducedMotion ? { duration: 0 } : { duration: shadeTokens.Time['3x'] / 1000, ease: [0.34, 1.25, 0.64, 1] } }}
+                  style={{ overflow: 'hidden' }}>
+                  <HoverPillRows pillRadius={R.L} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
+                    {props.checks.map(c => checkCard(c, 'settings', !c.ok, 'secondary',
+                      c.ok
+                        ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
+                        : <Circle size={S.XL + S.XS} weight="bold" color={p.Success.Content[1]} />,
+                      !c.ok))}
+                  </HoverPillRows>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
 
           <section style={card} aria-label="Activity alerts">

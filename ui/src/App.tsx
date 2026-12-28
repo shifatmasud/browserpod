@@ -309,7 +309,7 @@ export default function App() {
     // the background is connected is already the Relay step's state.
     checks={[
       { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : undefined, extra: isCompanion ? undefined : relaySetup },
-      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: 'Your code is ready below. Give it to your agent within 5 minutes.',
+      { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: status ? 'Your code is ready below. Give it to your agent within 5 minutes.' : 'Add the relay first. Then your pairing code appears here.',
         extra: <div>
           <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
           <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
