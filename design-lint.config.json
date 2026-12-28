@@ -7,18 +7,8 @@
     "ui/src/components/core/sub-components/theme-shim.ts"
   ],
   "canonicalDirs": [
-    "ui/src/components/core"
+    "ui/src/components/core",
+    "components/Core"
   ],
-  "allowlist": [
-    {
-      "rule": "tokens-border",
-      "path": "ui/src/components/core/Button.tsx",
-      "reason": "Exact Shade-DS Button: only border declarations are border:'none' resets (allowed by spec rule 8); canonical regex does not accept the quoted 'none' required in TSX inline styles."
-    },
-    {
-      "rule": "tokens-border",
-      "path": "ui/src/components/core/SegmentedTab.tsx",
-      "reason": "Exact Shade-DS SegmentedTab: only border declarations are border:'none' resets (allowed by spec rule 8); canonical regex does not accept the quoted 'none' required in TSX inline styles."
-    }
-  ]
+  "allowlist": []
 }

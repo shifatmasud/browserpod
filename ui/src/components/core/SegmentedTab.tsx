@@ -8,12 +8,12 @@
  *   (exact Shade-DS Theme.tsx tokens + sound service, already in Starfall).
  * - Plain CSS borders replaced with Theme.tsx custom getBorder1px technique
  *   (standing rule: no CSS borders, Theme.tsx custom ones only).
- * - Optional `layoutId` prop (default upstream "segmented-tab-active") so
- *   multiple groups on one page never share one sliding pill.
+ * - Optional `layoutId` prop; default is namespaced per instance via
+ *   useId so multiple groups on one page never share one sliding pill.
  * - type="button", aria-pressed, keyboard activation (click detail 0), and
  *   Height.M (44px) touch height; upstream geometry/motion/sound unchanged.
  */
-import React, { useRef } from 'react';
+import React, { useId, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
 import { playSound } from '../../services/soundService';
@@ -28,8 +28,10 @@ interface SegmentedTabProps {
   nested?: boolean;
 }
 
-const SegmentedTab: React.FC<SegmentedTabProps> = ({ tabs, activeTab, onTabClick, layoutId = "segmented-tab-active", ariaLabel, nested }) => {
+const SegmentedTab: React.FC<SegmentedTabProps> = ({ tabs, activeTab, onTabClick, layoutId, ariaLabel, nested }) => {
   const { theme } = useTheme();
+  const instanceId = useId();
+  const pillLayoutId = layoutId ?? `segmented-tab-active-${instanceId}`;
   const scrubbingRef = useRef(false);
   // Columns touch scrub: drag across columns, active pill follows;
   // scroll blocked while scrubbing (touch-action none on container).
@@ -100,7 +102,7 @@ const SegmentedTab: React.FC<SegmentedTabProps> = ({ tabs, activeTab, onTabClick
           >
             {isActive && (
               <motion.div
-                layoutId={layoutId}
+                layoutId={pillLayoutId}
                 style={{
                   position: 'absolute',
                   inset: 0,
