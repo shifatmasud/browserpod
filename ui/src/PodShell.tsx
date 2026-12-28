@@ -6,7 +6,7 @@ import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
 import SegmentedTab from './components/core/SegmentedTab';
 import { HoverPillRows } from './components/core/HoverPillRows';
-import { AnimatePresence, MorphDiv, MorphExpand, MorphHeader, MorphPresence, MorphRoot, MorphRow, MorphSection } from './components/core/sub-components/Morph';
+import { AnimatePresence, MorphDiv, MorphExpand, MorphHeader, MorphPageSwap, MorphPresence, MorphRoot, MorphRow, MorphSection } from './components/core/sub-components/Morph';
 import { diffusedBorderColor, diffusedBorderStrongOpacity, getBorder1px, getBorder1pxEdge, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
 
 /* Unified pod UI — byte-identical in DroidPod (fork), WinPod, BrowserPod.
@@ -259,7 +259,7 @@ export default function PodShell(props: PodShellProps) {
           <MorphDiv id="msg" role="status" style={{ ...card, padding: `${S.L}px ${S.XL}px`, background: p.Success.Surface[1], color: p.Success.Content[1], fontSize: T.Body.M.fontSize }}>{props.notice}</MorphDiv>
         </MorphPresence>
 
-        <MorphDiv style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: prox.card, minWidth: 0 }}>
+        <MorphPageSwap activeKey={page === 'home' && setupPending ? 'setup' : page} style={{ gap: prox.card }}>
         {page === 'home' && <>
           {setupPending && props.setup && <>
           <MorphSection style={card} aria-label="Finish setup">
@@ -431,7 +431,7 @@ export default function PodShell(props: PodShellProps) {
           </MorphSection></MorphPresence>
           {props.settingsAfter}
         </>}
-        </MorphDiv>
+        </MorphPageSwap>
       </MorphDiv>
       </MorphRoot>
     </main>
