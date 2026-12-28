@@ -1,16 +1,22 @@
 /**
+ * Ported from Starfall canonical HoverPillRows (2026-12-29 design
+ * consistency); imports adapted to BrowserPod theme/touch-scrub,
+ * plus a style passthrough so PodShell keeps its grid layout.
  * Row hover = one free Button StateLayer background that moves
  * smoothly between rows (Shifat 2026-12-22: "Use Button state layer
  * for every hover" + "Hover pill free bg layer moves smooth, not
  * per-row retrigger" + "Same state layer grows shrinks").
  * Exactly one layer per container: it never remounts per row, so
- * moving row to row springs the same layer (Select pill spring
- * 500/38) instead of fading a new one in. Enter grows it, leave
- * shrinks it — same layer, Time.3x = 300ms both ways.
+ * moving row to row moves the same layer instead of fading a new
+ * one in. Enter grows it (ease-out), leave shrinks it (ease-in),
+ * row-to-row move eases out — same layer, shared motion.ts
+ * transition, Shade-DS Time["3x"] = exactly 300ms every way.
+ * No fast spring: that read as too fast (Shifat 2026-12-24).
  * Look/motion = exact Button StateLayer (Shifat 2026-12-23): a
  * circle grows from the pointer to hypot(w,h)*2 and shrinks back
  * to the pointer, Content 1 at constant Opacity.Hover. No fade,
- * no blur, no scale — grow/shrink only, like the Button.
+ * no blur — grow/shrink by scale ONLY (Shifat 2026-12-27), zero
+ * opacity animation, like the Button.
  * Touch scrub: drag over rows moves the same layer, lift/leave/
  * scroll-cancel shrinks it, tap opens, drag never navigates,
  * vertical scroll never blocked (passive, no preventDefault).
@@ -24,6 +30,7 @@ import { beginScrub, moveScrub, endScrubSuppressesClick, suppressNextClick, type
 interface HoverPillRowsProps {
   as?: 'div' | 'ul' | 'nav';
   className?: string;
+  style?: React.CSSProperties;
   role?: string;
   'aria-label'?: string;
   pillRadius?: string | number;
@@ -34,9 +41,6 @@ interface HoverPillRowsProps {
 
 interface Rect { top: number; left: number; width: number; height: number; radius: string }
 
-const MOVE = { type: 'spring', stiffness: 500, damping: 38 } as const;
-const GROW = shadeStateLayerTransition.grow;
-const SHRINK = shadeStateLayerTransition.shrink;
 
 interface HoverLayer {
   handlers: Record<string, (e: never) => void>;
@@ -81,7 +85,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
       left: r.left - cr.left + c.scrollLeft,
       width: r.width,
       height: r.height,
-      radius: pillRadius != null ? String(pillRadius)
+      radius: pillRadius != null ? (typeof pillRadius === 'number' ? `${pillRadius}px` : pillRadius)
         : getComputedStyle(el).borderRadius || '0px',
     };
   };
@@ -92,7 +96,13 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
     const next = el && containerRef.current?.contains(el) ? el : null;
     // Gap between rows: keep the same layer visible — hiding here
     // retriggered grow/shrink on every row crossing (frame RCA).
-    if (!next) return;
+    // But entering a non-row control (expanded Connector buttons,
+    // inputs, links) shrinks it: those carry their own Button
+    // StateLayer, and a stuck pill behind them reads broken.
+    if (!next) {
+      if ((e.target as HTMLElement).closest?.('button, a, input, select, textarea, [role="button"]')) leave();
+      return;
+    }
     trackPointer(e.clientX, e.clientY);
     if (next !== rowRef.current) {
       rowRef.current = next;
@@ -108,6 +118,20 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
   };
 
   const leave = () => { setVisible(false); rowRef.current = null; };
+  // Keyboard: the same shared pill follows focus row to row (grow
+  // origin = row centre); focus on a non-row control shrinks it.
+  const handleFocus = (e: React.FocusEvent) => {
+    const el = (e.target as HTMLElement).closest?.('[data-hover-row]') as HTMLElement | null;
+    const next = el && containerRef.current?.contains(el) ? el : null;
+    if (!next) { leave(); return; }
+    const r = next.getBoundingClientRect();
+    trackPointer(r.left + r.width / 2, r.top + r.height / 2);
+    if (next !== rowRef.current) {
+      rowRef.current = next;
+      const rect = measure(next); rectRef.current = rect; setRect(rect);
+    }
+    setVisible(true);
+  };
   const handlePointerLeave = (e: React.PointerEvent) => {
     // Moving into another grouped list under the same layer is not a
     // leave: shrinking here retriggered grow at the next group.
@@ -155,29 +179,28 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
       key={`hover-state-layer-${generation}`}
       aria-hidden="true"
       initial={false}
-      animate={{
-        top: rect.top, left: rect.left, width: rect.width, height: rect.height,
-      }}
+      animate={{ x: rect.left, y: rect.top }}
       transition={reducedMotion ? { duration: 0 } : {
-        top: MOVE, left: MOVE, width: MOVE, height: MOVE,
+        x: shadeStateLayerTransition.move, y: shadeStateLayerTransition.move,
       }}
       style={{
-        position: 'absolute', zIndex: 0, pointerEvents: 'none',
+        position: 'absolute', top: 0, left: 0,
+        width: rect.width, height: rect.height,
+        zIndex: 0, pointerEvents: 'none',
         borderRadius: rect.radius, overflow: 'hidden',
       }}
     >
       {/* Exact Button StateLayer circle: grows from the pointer,
           shrinks back to it, constant Opacity.Hover. */}
       <motion.span
-        initial={{ width: 0, height: 0 }}
-        animate={{
-          width: visible ? Math.hypot(rect.width, rect.height) * 2 : 0,
-          height: visible ? Math.hypot(rect.width, rect.height) * 2 : 0,
-        }}
-        transition={reducedMotion ? { duration: 0 } : (visible ? GROW : SHRINK)}
+        initial={{ scale: 0 }}
+        animate={{ scale: visible ? 1 : 0 }}
+        transition={reducedMotion ? { duration: 0 } : (visible ? shadeStateLayerTransition.grow : shadeStateLayerTransition.shrink)}
         style={{
           position: 'absolute', left: circleX, top: circleY,
-          x: '-50%', y: '-50%', borderRadius: shadeTokens.Radius.Full,
+          width: Math.hypot(rect.width, rect.height) * 2,
+          height: Math.hypot(rect.width, rect.height) * 2,
+          x: '-50%', y: '-50%', borderRadius: '50%',
           pointerEvents: 'none',
           backgroundColor: theme.Color.Base.Content[1],
           opacity: shadeTokens.Opacity.Hover,
@@ -197,6 +220,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
       onPointerUp: handleTouchEnd,
       onPointerCancel: handleTouchEnd,
       onScrollCapture: () => leave(),
+      onFocusCapture: handleFocus,
     },
   };
 }
@@ -222,7 +246,7 @@ export const HoverLayerGroup: React.FC<{
 };
 
 export const HoverPillRows: React.FC<HoverPillRowsProps> = ({
-  as = 'div', className, role, 'aria-label': ariaLabel, pillRadius, scrubBlocksScroll, children,
+  as = 'div', className, style, role, 'aria-label': ariaLabel, pillRadius, scrubBlocksScroll, children,
 }) => {
   const shared = useContext(HoverLayerContext);
   const own = useHoverLayer(pillRadius);
@@ -231,7 +255,7 @@ export const HoverPillRows: React.FC<HoverPillRowsProps> = ({
     {
       ref: shared ? undefined : own.containerRef,
       className, role, 'aria-label': ariaLabel,
-      style: { position: 'relative' as const, ...(scrubBlocksScroll ? { touchAction: 'none' as const } : {}) },
+      style: { position: 'relative' as const, ...style, ...(scrubBlocksScroll ? { touchAction: 'none' as const } : {}) },
       ...(shared ? {} : own.handlers),
     },
     <>

@@ -58,8 +58,7 @@ const Input: React.FC<InputProps> = ({ label, value, onChange, type = 'text', st
         letterSpacing: theme.Type.Readable.Label.S.letterSpacing,
         display: 'block', 
         marginBottom: theme.space['Space.XS'], 
-        color: theme.Color.Base.Content[2],
-        opacity: theme.opacity['Opacity.High']
+        color: theme.Color.Base.Content[2]
       }}>
         {label}
       </label>)}

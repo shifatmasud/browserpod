@@ -4,6 +4,7 @@ import Button from './components/core/Button';
 import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
 import SegmentedTab from './components/core/SegmentedTab';
+import { HoverPillRows } from './components/core/HoverPillRows';
 import { diffusedBorderColor, diffusedBorderStrongOpacity, getBorder1px, getBorder1pxEdge, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
 
 /* Unified pod UI — byte-identical in DroidPod (fork), WinPod, BrowserPod.
@@ -198,9 +199,9 @@ export default function PodShell(props: PodShellProps) {
               {body(props.setup.restricted.body)}
               {props.setup.restricted.actionLabel && props.setup.restricted.onAction && <div style={{ marginTop: S.L }}><Button variant="secondary" size="L" label={props.setup.restricted.actionLabel} onClick={props.setup.restricted.onAction} /></div>}
             </div>}
-            <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
+            <HoverPillRows pillRadius={R.Full} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
               {props.checks.map((c, i) => i === currentStep ? (
-                <div key={c.label} style={{ background: p.Base.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
+                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
                     {stepIcon(c, i)}
                     <span style={{ fontSize: T.Body.L.fontSize, fontWeight: T.Title.M.fontWeight }}>{c.label}</span>
@@ -212,12 +213,12 @@ export default function PodShell(props: PodShellProps) {
                   </div>}
                 </div>
               ) : (
-                <div key={c.label} style={{ display: 'flex', alignItems: 'center', gap: S.M, padding: `0 ${S.L}px` }}>
+                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: S.M, padding: `${S.S}px ${S.L}px`, borderRadius: R.Full }}>
                   {stepIcon(c, i)}
                   <span style={{ color: p.Base.Content[2], fontSize: T.Body.L.fontSize }}>{c.label}</span>
                 </div>
               ))}
-            </div>
+            </HoverPillRows>
           </section>
           {props.setup.tailnetHint && <div style={{ marginTop: S.L }}><Button variant="tertiary" size="M" customColor={p.Base.Content[2]} onClick={props.setup.tailnetHint.onClick}><span style={{ display: 'block', flex: 1, minWidth: 0, whiteSpace: 'normal', textAlign: 'left' }}>{props.setup.tailnetHint.text}</span></Button></div>}
           {props.setup.canSkip && <div style={{ marginTop: S.L }}>{textLink('Continue without all permissions \u2192', props.setup.onContinue)}</div>}
@@ -329,16 +330,16 @@ export default function PodShell(props: PodShellProps) {
               {title('System checks')}
               {textLink(`${ready}/${props.checks.length} ready · ${checksOpen ? 'Hide' : 'Show'}`, () => setChecksOpen(!checksOpen), ready === props.checks.length ? p.Success.Content[1] : p.Warning.Content[1])}
             </div>
-            {checksOpen && <div style={{ display: 'grid', gap: prox.group, marginTop: prox.group }}>
+            {checksOpen && <HoverPillRows pillRadius={R.Full} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
               {props.checks.map(c => c.ok ? (
-                <div key={c.label} style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
+                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, display: 'flex', alignItems: 'center', gap: S.M, padding: `${S.S}px ${S.L}px`, borderRadius: R.Full }}>
                   <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Check size={S.L} weight="bold" />
                   </span>
                   <span style={{ color: p.Base.Content[2], fontSize: T.Body.L.fontSize }}>{c.label}</span>
                 </div>
               ) : (
-                <div key={c.label} style={{ background: p.Base.Surface[1], borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
+                <div key={c.label} data-hover-row style={{ position: 'relative', zIndex: 1, borderRadius: R.L, padding: S.L, ...getBorder1px(diffusedBorderColor(p.Base.Content[1])) }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
                     <Circle size={S.XL + S.XS} weight="bold" color={p.Success.Content[1]} />
                     <span style={{ fontSize: T.Body.L.fontSize }}>{c.label}</span>
@@ -349,7 +350,7 @@ export default function PodShell(props: PodShellProps) {
                   </div>}
                 </div>
               ))}
-            </div>}
+            </HoverPillRows>}
           </section>
 
           <section style={card} aria-label="Activity alerts">

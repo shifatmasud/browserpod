@@ -293,7 +293,7 @@ export default function App() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.L }}>
           <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Automatic update checks</div>
-          <Toggle ariaLabel="Automatic update checks" on={autoUpdate} onToggle={() => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); }} />
+          <Toggle ariaLabel="Automatic update checks" isOn={autoUpdate} onToggle={() => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); }} />
         </div>
       </section>
       <section style={card} aria-label="Reset pairing">

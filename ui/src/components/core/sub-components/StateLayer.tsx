@@ -134,14 +134,17 @@ export default function StateLayer({
                 position: 'absolute',
                 left: currentX,
                 top: currentY,
+                width: maxDiameter,
+                height: maxDiameter,
+                x: '-50%',
+                y: '-50%',
                 backgroundColor: color as any,
                 borderRadius: shadeTokens.Radius.Full,
-                transform: 'translate(-50%, -50%)',
                 opacity: opacity,
               }}
-              initial={{ width: 0, height: 0 }}
-              animate={{ width: layer.isActive ? maxDiameter : 0, height: layer.isActive ? maxDiameter : 0 }}
-              exit={{ width: 0, height: 0, transition: reducedMotion ? { duration: 0 } : (transition || STATE_SHRINK_TRANSITION) }}
+              initial={{ scale: 0 }}
+              animate={{ scale: layer.isActive ? 1 : 0 }}
+              exit={{ scale: 0, transition: reducedMotion ? { duration: 0 } : (transition || STATE_SHRINK_TRANSITION) }}
               transition={getLayerTransition(layer.isActive)}
               onAnimationComplete={() => { if (!layer.isActive) setLayers(prev => prev.filter(l => l.id !== layer.id)); }}
             />

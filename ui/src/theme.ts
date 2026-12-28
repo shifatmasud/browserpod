@@ -207,6 +207,8 @@ export const shadeTokens = {
 export const shadeStateLayerTransition = {
   grow: { duration: shadeSharedTokens.Time["3x"] / 1000, ease: "easeOut" },
   shrink: { duration: shadeSharedTokens.Time["3x"] / 1000, ease: "easeIn" },
+  // Row-to-row glide reuses grow (Starfall motion.ts: move = grow).
+  move: { duration: shadeSharedTokens.Time["3x"] / 1000, ease: "easeOut" },
 } as const;
 
 export const getShadePalette = (resolved: ShadeResolvedTheme) =>
