@@ -91,7 +91,31 @@ async function execIn(tabId,func,args=[],world){
 async function refCenter(tabId,ref){ const p=await execIn(tabId,r=>{const e=document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]');
   if(!e)return null;e.scrollIntoView({block:'center'});const b=e.getBoundingClientRect();
   return {x:b.x+b.width/2,y:b.y+b.height/2};},[ref]); if(!p)throw new Error('ref_not_found: take browser_snapshot again'); return p; }
-async function showPointer(tabId,p){try{await execIn(tabId,pt=>{document.getElementById('browserpod-pointer')?.remove();const d=document.createElement('div');d.id='browserpod-pointer';d.style.cssText=`position:fixed;left:${pt.x}px;top:${pt.y}px;width:28px;height:28px;z-index:2147483647;pointer-events:none;transform:translate(-6px,-3px);transition:all 300ms ease;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);clip-path:path('M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z');background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(234,243,255,.72),rgba(191,217,255,.58));filter:drop-shadow(0 0 6px rgba(77,163,255,.55)) blur(.4px)`;document.documentElement.appendChild(d);setTimeout(()=>d.remove(),1600);},[p]);}catch{}}
+// Agent presence: browser-viewport border glow + gliding agent cursor +
+// "Agent controlling" pill, matching DroidPod/WinPod. The overlay is
+// pointer-events:none, refreshes a 10s lease on every agent action, and is
+// removed before screenshots so captures stay clean.
+async function showAgentOverlay(tabId,p){try{await execIn(tabId,pt=>{
+  let root=document.getElementById('browserpod-agent-overlay');
+  if(!root){
+    root=document.createElement('div');root.id='browserpod-agent-overlay';
+    root.style.cssText='position:fixed;inset:0;z-index:2147483646;pointer-events:none;box-shadow:inset 0 0 0 2px rgba(217,167,247,.95),inset 0 0 18px 4px rgba(106,27,154,.55),inset 0 0 64px 12px rgba(106,27,154,.28);border-radius:2px';
+    const label=document.createElement('div');label.id='browserpod-agent-label';label.textContent='Agent controlling';
+    label.style.cssText='position:fixed;left:50%;bottom:18px;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(30,30,30,.92);color:#e0e0e0;font:500 12.5px system-ui,sans-serif;letter-spacing:.01em;box-shadow:0 0 0 1px rgba(217,167,247,.45),0 4px 18px rgba(0,0,0,.35)';
+    const dot=document.createElement('span');dot.style.cssText='display:inline-block;width:7px;height:7px;border-radius:50%;background:#d9a7f7;margin-right:8px;vertical-align:1px';
+    label.prepend(dot);root.appendChild(label);
+    const cur=document.createElement('div');cur.id='browserpod-pointer';
+    cur.style.cssText='position:fixed;left:50%;top:50%;width:28px;height:28px;pointer-events:none;transform:translate(-6px,-3px);transition:left 300ms cubic-bezier(.22,1,.36,1),top 300ms cubic-bezier(.22,1,.36,1);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);clip-path:path(\'M6 3 L22 14 L15 16 L18 23 L14.5 25 L11.5 18 L6 22 Z\');background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(234,243,255,.72),rgba(217,167,247,.65));filter:drop-shadow(0 0 6px rgba(106,27,154,.65))';
+    root.appendChild(cur);document.documentElement.appendChild(root);
+  }
+  if(pt){const cur=document.getElementById('browserpod-pointer');
+    if(cur){cur.style.left=pt.x+'px';cur.style.top=pt.y+'px';}}
+  clearTimeout(window.__browserpodOverlayTimer);
+  window.__browserpodOverlayTimer=setTimeout(()=>root.remove(),10000);
+},[p||null]);}catch{}}
+async function showPointer(tabId,p){return showAgentOverlay(tabId,p);}
+async function hideAgentOverlay(tabId){try{await execIn(tabId,()=>{clearTimeout(window.__browserpodOverlayTimer);document.getElementById('browserpod-agent-overlay')?.remove();});}catch{}}
+
 async function mouse(tabId,type,x,y,button='left',clickCount=1){
   await cdp(tabId,'Input.dispatchMouseEvent',{type,x,y,button,clickCount}); }
 // DOM fallback input path (no CDP): untrusted events, isTrusted checks fail.
@@ -154,7 +178,7 @@ const tools={
     const t=await activeTab(a.tabId); await B.tabs.update(t.id,{url:a.url});
     const nt=await waitForTabLoad(t.id,a.url); return{tabId:nt.id,url:nt.url,title:nt.title};},
   async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
-  async browser_screenshot(a){const t=await activeTab(a.tabId);
+  async browser_screenshot(a){const t=await activeTab(a.tabId);await hideAgentOverlay(t.id);
     if(hasCdp){const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};}
     const du=await (B.tabs.captureTab?B.tabs.captureTab(t.id,{format:'png'})
       :B.tabs.captureVisibleTab(t.windowId,{format:'png'})); // Chromium fallback: active tab of that window
@@ -207,7 +231,7 @@ const tools={
       await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
     }else await domKey(t.id,{key,code,modifiers,keyCode:windowsVirtualKeyCode},a.ref);
     return{key:a.key,tabId:t.id};},
-  async browser_scroll(a){const t=await activeTab(a.tabId);
+  async browser_scroll(a){const t=await activeTab(a.tabId);await showPointer(t.id,{x:a.x||400,y:a.y||400});
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
     if(hasCdp)await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
     else await execIn(t.id,d=>window.scrollBy({top:d,behavior:'instant'}),[a.dy||600]);
@@ -250,6 +274,8 @@ async function runTool(cmd){
     if(t && SENSITIVE.test((t.url||'')+' '+(t.title||''))) throw new Error('sensitive_page_protected');
   }
   if(c.control) try{await B.action?.setBadgeText({text:'●'});}catch{}
+
+  if(c.control && !['browser_screenshot','browser_status','browser_tabs'].includes(cmd.tool)){const t=await activeTab(cmd.args?.tabId).catch(()=>null);if(t)await showAgentOverlay(t.id,null);}
   if(c.keepAwake) try{B.power?.requestKeepAwake('display');}catch{}
   let outcome='ok';
   try{ return await tools[cmd.tool](cmd.args||{}); }
