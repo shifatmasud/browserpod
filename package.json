@@ -14,6 +14,8 @@
     "build:ui": "npm --prefix ui run build",
     "lint:ds": "node scripts/lint-design-system.mjs",
     "lint:ds:self-test": "node scripts/lint-design-system.mjs --self-test",
+    "design-lint": "node scripts/design-lint.mjs",
+    "design-lint:test": "node scripts/design-lint.test.mjs",
     "deploy:relay": "npx wrangler deploy",
     "deploy:entry": "npx wrangler deploy -c entry/wrangler.toml"
   },
