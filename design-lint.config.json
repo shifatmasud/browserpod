@@ -7,8 +7,7 @@
     "ui/src/components/core/sub-components/theme-shim.ts"
   ],
   "canonicalDirs": [
-    "ui/src/components/core",
-    "components/Core"
+    "ui/src/components/core"
   ],
   "allowlist": []
 }
