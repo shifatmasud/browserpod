@@ -15,7 +15,7 @@
 import React, { useEffect } from 'react';
 import { motion, useMotionValue, useSpring, useTransform, AnimatePresence } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
-import { shadeTokens } from '../../theme';
+import { shadeMorphTransition, shadeTokens } from '../../theme';
 import { playSound } from '../../services/soundService';
 
 interface ToggleProps {
@@ -126,20 +126,20 @@ const Toggle: React.FC<ToggleProps> = ({ label, ariaLabel, isOn, disabled, onTog
   // 48x48 touch target (Space.5XL) around the exact Shade track:
   // geometry/look unchanged, hit area meets the button floor.
   const hitArea = (
-    <div onClick={() => activate()} style={{ minWidth: theme.space['Space.5XL'], minHeight: theme.space['Space.5XL'], display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: disabled ? 'not-allowed' : 'pointer' }}>
+    <motion.div layout transition={shadeMorphTransition} onClick={() => activate()} style={{ minWidth: theme.space['Space.5XL'], minHeight: theme.space['Space.5XL'], display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, cursor: disabled ? 'not-allowed' : 'pointer' }}>
       {track}
-    </div>
+    </motion.div>
   );
 
   if (!label) return hitArea;
 
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+    <motion.div layout transition={shadeMorphTransition} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
       <label style={{ ...theme.Type.Readable.Label.S, color: theme.Color.Base.Content[2] }}>
         {label}
       </label>
       {hitArea}
-    </div>
+    </motion.div>
   );
 };
 

@@ -21,6 +21,14 @@ export const shadeBaseUnits = {
   Time: 100,
 } as const;
 
+/** Shared motion eases (StateLayer grow = ease-out, shrink = ease-in). */
+export const shadeEase = {
+  Out: [0.22, 1, 0.36, 1],
+  In: [0.4, 0, 1, 1],
+  Menu: [0.23, 1, 0.32, 1],
+  Check: [0.16, 1, 0.3, 1],
+} as const;
+
 export const shadeFonts = {
   Readable: "'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
   Display: "'Bebas Neue', 'Inter', system-ui, sans-serif",
@@ -200,6 +208,16 @@ export const diffusedBorderColor = (
 export const shadeTokens = {
   ...shadeDarkColors,
   ...shadeSharedTokens,
+} as const;
+
+/** Shared layout-morph motion (Shifat 2026-12-29): every layout size /
+ * position change morphs, no jumpcuts, zero fade. Time.3x (300ms) +
+ * shadeEase.Out — same duration/ease as the StateLayer grow, so hover
+ * pill and layout morph move as one language. Single token reused by
+ * Morph.tsx in every pod; never duplicate locally. */
+export const shadeMorphTransition = {
+  duration: shadeSharedTokens.Time["3x"] / 1000,
+  ease: shadeEase.Out,
 } as const;
 
 /** Shared StateLayer motion (Shifat): 300ms Time.3x, ease-out grow, ease-in shrink.

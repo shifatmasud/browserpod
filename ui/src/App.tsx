@@ -3,6 +3,7 @@ import Button from './components/core/Button';
 import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
 import PodShell, { agentSetupPrompt, agentFirstPrompt, agentPromptHint } from './PodShell';
+import { AnimatePresence, MorphDiv, MorphPresence, MorphRow, MorphSection } from './components/core/sub-components/Morph';
 import podIconDark from './assets/pod-icon-dark.png';
 import podIconLight from './assets/pod-icon-light.png';
 import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
@@ -207,10 +208,10 @@ export default function App() {
       setNotice('Relay setup did not finish. Tap Add free relay again, or add a relay link by hand in Settings.');
     } finally { setRelayBusy(false); }
   };
-  const relaySetup = <div>
+  const relaySetup = <MorphDiv>
     <Button variant="primary" size="L" label={relayBusy ? 'Connecting your relay…' : 'Add free relay (one tap)'} disabled={relayBusy} onClick={addFreeRelay} />
     <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>One tap: approve in Cloudflare and your free relay connects itself. Nothing to copy or paste.</p>
-  </div>;
+  </MorphDiv>;
   return <PodShell
     name="BrowserPod"
     icon={<img src={mode === 'dark' ? podIconDark : podIconLight} alt="" width={S.XL + S.XS} height={S.XL + S.XS} style={{borderRadius:R.M,display:'block'}} />}
@@ -223,11 +224,11 @@ export default function App() {
     pairingHelper={allowControl ? "This code lets your agent read and control pages. Give it within 5 minutes. Each code works once." : "This code is read-only: your agent can see pages but cannot click or type. Give it within 5 minutes. Each code works once."}
     codeCopied={copied === 'code'} onCopyCode={() => pairingCode ? copy('code', pairingCode) : needRelayFirst()}
     onNewCode={newPairingCode}
-    accessExtra={<div style={{ display: 'flex', gap: S.M, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-      <div><div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Next code access</div><p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{allowControl ? 'Read + write (full access, default): your agent can click and type.' : 'Read only: your agent can see pages, not click or type.'}</p></div>
+    accessExtra={<MorphDiv style={{ display: 'flex', gap: S.M, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <MorphDiv><div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Next code access</div><p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{allowControl ? 'Read + write (full access, default): your agent can click and type.' : 'Read only: your agent can see pages, not click or type.'}</p></MorphDiv>
       <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
         onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />
-    </div>}
+    </MorphDiv>}
     mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => hasMcpUrl ? copy('url', mcpUrl) : needRelayFirst()}
     onShareUrl={async () => { if (!hasMcpUrl) { needRelayFirst(); return; } try { await navigator.share({ title: 'BrowserPod MCP', url: mcpUrl }); } catch { copy('url', mcpUrl); } }}
     agentPrompt={{
@@ -280,29 +281,31 @@ export default function App() {
       onCheck: async () => { const { online: freshOnline } = await refresh(); setNotice(freshOnline ? (isCompanion ? 'Local app and extension are working.' : 'Relay and extension are working.') : (isCompanion ? 'Local app or extension is offline. Start the app and keep this browser open.' : 'Relay or extension is offline. Check the relay link and keep this browser open.')); },
     }}
     settingsAfter={<>
-      <section style={card} aria-label="Recent activity">
+      <MorphSection style={card} aria-label="Recent activity">
         <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Recent activity</div>
-        <div style={{ display: 'grid', gap: S.S, marginTop: S.L }}>
+        <MorphDiv style={{ display: 'grid', gap: S.S, marginTop: S.L }}>
+          <AnimatePresence initial={false}>
           {((status?.activity ?? []).length ? (status?.activity ?? []).map(x => `${new Date(x.at).toLocaleString()} \u00b7 ${x.tool} \u00b7 ${x.scope}${x.textLength !== undefined ? ` \u00b7 typed ${x.textLength} chars` : ''} \u00b7 ${x.outcome}`) : ['No tool calls yet.']).map((line, i) => (
-            <div key={i} style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div>
+            <MorphRow key={`${i}-${line}`} collapseGap={S.S}><div style={{ color: p.Base.Content[2], fontSize: T.Body.S.fontSize, lineHeight: T.Body.M.lineHeight, overflowWrap: 'anywhere' }}>{line}</div></MorphRow>
           ))}
-        </div>
-        <div style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
+          </AnimatePresence>
+        </MorphDiv>
+        <MorphDiv style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
           <Button variant="destructive" size="M" label="Clear activity" onClick={clearActivity} />
           <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={checkUpdate} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.L }}>
+        </MorphDiv>
+        <MorphDiv style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.L }}>
           <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Automatic update checks</div>
           <Toggle ariaLabel="Automatic update checks" isOn={autoUpdate} onToggle={() => { const v = !autoUpdate; setAutoUpdate(v); saveCfg({ autoUpdate: v }); }} />
-        </div>
-      </section>
-      <section style={card} aria-label="Reset pairing">
+        </MorphDiv>
+      </MorphSection>
+      <MorphSection style={card} aria-label="Reset pairing">
         <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Reset pairing</div>
         <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.</p>
-        <div style={{ marginTop: S.L }}>
+        <MorphDiv style={{ marginTop: S.L }}>
           <Button variant="destructive" size="M" label={resetArmed ? 'Tap again to reset' : 'Reset pairing'} onClick={resetPairing} />
-        </div>
-      </section>
+        </MorphDiv>
+      </MorphSection>
     </>}
     // Two steps only: Relay + Pair. No Extension step — this UI runs
     // inside the extension, so it can never be a user action; whether
@@ -310,18 +313,18 @@ export default function App() {
     checks={[
       { label: isCompanion ? 'Companion' : 'Relay', ok: !!status, detail: isCompanion ? 'Start the local app on this computer, then Save in Network.' : undefined, extra: isCompanion ? undefined : relaySetup },
       { label: 'Pair a client', ok: (status?.clients.length ?? 0) > 0, detail: status ? 'Your code is ready below. Give it to your agent within 5 minutes.' : 'Add the relay first. Then your pairing code appears here.',
-        extra: <div>
-          <div style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</div>
-          <div style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</div>
-        </div> },
+        extra: <MorphDiv>
+          <MorphDiv style={{ fontSize: S['3XL'], lineHeight: `${S['5XL']}px`, fontWeight: T.Title.M.fontWeight, letterSpacing: S.S }}>{pairingCode ? pairingCode.replace(/(\d{3})(\d{3})/, '$1 $2') : '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7'}</MorphDiv>
+          <MorphDiv style={{ fontFamily: shadeFonts.Data, fontSize: T.Body.M.fontSize, marginTop: S.S, overflowWrap: 'anywhere' }}>{mcpUrl}</MorphDiv>
+        </MorphDiv> },
     ]}
-    settingsExtra={isCompanion ? (
-      <div aria-label="Local app key">
+    settingsExtra={(
+      <MorphPresence open={isCompanion}><MorphDiv aria-label="Local app key">
         <div style={{ margin: `${S.L}px 0 ${S.S}px`, color: p.Base.Content[2], fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight }}>Local app key</div>
         <Input ariaLabel="Local app key" type="password" value={cfg.secret} placeholder="Paste local app key"
           onChange={e => setCfg({ ...cfg, secret: e.target.value })} />
         <p style={{ margin: `${S.S}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Copy this key from the local app. It stays on this computer.</p>
-      </div>
-    ) : undefined}
+      </MorphDiv></MorphPresence>
+    )}
   />;
 }
