@@ -172,7 +172,7 @@ export default function PodShell(props: PodShellProps) {
   const setupPending = !!props.setup && props.checks.some(c => !c.ok);
   const currentStep = props.checks.findIndex(c => !c.ok);
   const stepIcon = (c: PodCheck, i: number) => c.ok
-    ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
+    ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Surface[1], color: p.Success.Content[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
     : <Circle size={S.XL + S.XS} weight="bold" color={i === currentStep ? p.Success.Content[1] : p.Base.Content[2]} />;
 
   /* Check items are expandable cards, not buttons (Shifat
@@ -281,7 +281,7 @@ export default function PodShell(props: PodShellProps) {
           <MorphSection style={banner(paused || props.offline ? 'warning' : 'success')} aria-label="Status">
             <MorphDiv>
               <MorphDiv style={{ display: 'flex', alignItems: 'center', gap: S.S, flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-                <span aria-hidden="true" style={{ flex: 'none', width: S.S, height: S.S, borderRadius: R.Full, background: paused || props.offline ? p.Warning.Content[1] : p.Success.Content[1] }} />
+                <span aria-hidden="true" style={{ flex: 'none', width: S.S, height: S.S, borderRadius: R.Full, background: paused || props.offline ? p.Warning.Surface[1] : p.Success.Surface[1], ...getBorder1px(diffusedBorderColor(paused || props.offline ? p.Warning.Content[1] : p.Success.Content[1])) }} />
                 <span style={{ color: paused || props.offline ? p.Warning.Content[1] : p.Success.Content[1], fontSize: T.Title.M.fontSize, fontWeight: T.Title.M.fontWeight }}>{paused ? 'Paused' : props.offline ? 'Offline' : 'Live'}</span>
               </MorphDiv>
               {body(props.pauseBody)}
@@ -396,7 +396,7 @@ export default function PodShell(props: PodShellProps) {
             <MorphExpand open={checksOpen}><HoverPillRows pillRadius={R.L} style={{ display: 'grid', gap: prox.label, marginTop: prox.group }}>
               {props.checks.map(c => checkCard(c, 'settings', !c.ok, 'secondary',
                 c.ok
-                  ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Content[1], color: p.Base.Surface[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
+                  ? <span aria-hidden="true" style={{ flex: 'none', width: S.XL + S.XS, height: S.XL + S.XS, borderRadius: R.Full, background: p.Success.Surface[1], color: p.Success.Content[1], display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Check size={S.L} weight="bold" /></span>
                   : <Circle size={S.XL + S.XS} weight="bold" color={p.Success.Content[1]} />,
                 !c.ok))}
             </HoverPillRows></MorphExpand>

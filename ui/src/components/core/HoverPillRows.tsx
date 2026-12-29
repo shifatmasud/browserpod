@@ -244,7 +244,7 @@ function useHoverLayer(pillRadius?: string | number): HoverLayer & { containerRe
           height: Math.hypot(rect.width, rect.height) * 2,
           x: '-50%', y: '-50%', borderRadius: '50%',
           pointerEvents: 'none',
-          backgroundColor: theme.Color.Base.Content[1],
+          backgroundColor: theme.Color.Accent.Surface[1],
           opacity: shadeTokens.Opacity.Hover,
         }}
       />
