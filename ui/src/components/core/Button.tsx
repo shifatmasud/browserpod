@@ -20,7 +20,7 @@
  * To undo: replace its entire contents with /components/staged/Button.tsx.
  */
 import React from 'react';
-import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
+import { motion, type MotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
 import { shadeMorphTransition } from '../../theme';
 import { playSound } from '../../services/soundService';
@@ -28,17 +28,18 @@ import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
 import SuccessLayer from './sub-components/SuccessLayer';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'outline' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'tertiary';
+/** One Button (Shifat 2026-12-29): 3 variants x Error/Success states. No bespoke color escapes. */
+export type ButtonState = 'default' | 'error' | 'success';
 export type ButtonSize = 'S' | 'M' | 'L';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
+  state?: ButtonState;
   size?: ButtonSize;
   label?: string;
   successLabel?: string;
   icon?: React.ReactNode;
-  customFill?: string | MotionValue<string>;
-  customColor?: string | MotionValue<string>;
   customRadius?: number | string | MotionValue<string>;
   disabled?: boolean;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
@@ -53,12 +54,11 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   variant = 'primary',
+  state = 'default',
   size = 'M',
   label,
   successLabel,
   icon,
-  customFill,
-  customColor,
   customRadius,
   disabled = false,
   onClick,
@@ -131,45 +131,14 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     };
   }, []);
 
-  // Simple, elegant motion value handler for blank states
-  const useResolvedMotionValue = (prop: any, fallback: string): any => {
-    const isMV = prop && typeof prop === 'object' && 'get' in prop && 'on' in prop;
-    const resolvedMV = useMotionValue(isMV ? (prop.get() || fallback) : (prop || fallback));
-    
-    React.useEffect(() => {
-      const updateValue = () => {
-        const currentVal = isMV ? prop.get() : prop;
-        resolvedMV.set(currentVal || fallback);
-      };
-      
-      updateValue();
-      
-      if (isMV) {
-        const unsubscribe = prop.on("change", (v: any) => {
-          resolvedMV.set(v || fallback);
-        });
-        return unsubscribe;
-      }
-    }, [prop, isMV, fallback]);
-
-    return resolvedMV;
-  };
-
-  const fallbackBg = variant === 'primary' 
-    ? theme.Color.Accent.Surface['1'] 
-    : (variant === 'destructive' 
-       ? theme.Color.Error.Surface['1'] 
-       : (variant === 'secondary' ? theme.Color.Base.Surface['2'] : 'transparent'));
-
-  const fallbackColor = variant === 'primary' 
-    ? theme.Color.Accent.Content['1'] 
-    : (variant === 'destructive' 
-       ? theme.Color.Error.Content['1'] 
-       : theme.Color.Base.Content['1']);
-
-  const isOutlineOrTertiary = variant === 'outline' || variant === 'tertiary';
-  const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
-  const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
+  const semantic = state === 'error' ? theme.Color.Error : state === 'success' ? theme.Color.Success : null;
+  const resolvedFill = variant === 'tertiary' ? 'transparent'
+    : semantic && variant === 'primary' ? semantic.Surface['1']
+    : variant === 'primary' ? theme.Color.Accent.Surface['1']
+    : theme.Color.Base.Surface['3'];
+  const resolvedColor = semantic && variant !== 'primary' ? semantic.Content['1']
+    : variant === 'primary' ? (semantic ? semantic.Content['1'] : theme.Color.Accent.Content['1'])
+    : theme.Color.Base.Content['1'];
 
   const getButtonShadow = () => {
     // Standardize to 2 layers to prevent transition "snapping"
@@ -181,9 +150,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     switch (variant) {
       case 'primary':
         return `${theme.effects['Effect.Shadow.Drop.1']}, ${emptyShadow}`;
-      case 'destructive':
-        return `0 0 1px 0px ${theme.Color.Error.Content['1']}, ${theme.effects['Effect.Shadow.Drop.1']}`;
-      case 'outline':
       case 'secondary':
       case 'tertiary':
       default:
@@ -200,18 +166,6 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           border: 'none',
         };
       case 'secondary':
-        return {
-          background: resolvedFill,
-          color: resolvedColor,
-          border: 'none',
-        };
-      case 'outline':
-        return {
-          background: resolvedFill,
-          color: resolvedColor,
-          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
-        };
-      case 'destructive':
         return {
           background: resolvedFill,
           color: resolvedColor,
@@ -297,6 +251,8 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
 
   return (
     <motion.button
+      data-variant={variant}
+      data-state={state}
       layout
       ref={localRef}
       style={{
@@ -333,7 +289,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         style={{
           position: 'absolute',
           inset: 0,
-          background: fallbackBg,
+          background: resolvedFill,
           zIndex: -2,
         }}
       />

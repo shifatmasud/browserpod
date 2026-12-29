@@ -226,7 +226,7 @@ export default function App() {
     onNewCode={newPairingCode}
     accessExtra={<MorphDiv style={{ display: 'flex', gap: S.M, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
       <MorphDiv><div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Next code access</div><p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>{allowControl ? 'Read + write (full access, default): your agent can click and type.' : 'Read only: your agent can see pages, not click or type.'}</p></MorphDiv>
-      <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
+      <Button variant="secondary" size="M" label={allowControl ? 'Make next code read-only' : 'Allow control on next code'}
         onClick={() => { setAllowControl(!allowControl); setNotice(!allowControl ? 'Tap New code, then give that code to your agent. It will be able to click and type.' : 'Next code will be read-only. Tap New code to mint it.'); }} />
     </MorphDiv>}
     mcpUrl={mcpUrl} urlCopied={copied === 'url'} onCopyUrl={() => hasMcpUrl ? copy('url', mcpUrl) : needRelayFirst()}
@@ -291,8 +291,8 @@ export default function App() {
           </AnimatePresence>
         </MorphDiv>
         <MorphDiv style={{ display: 'flex', gap: S.M, flexWrap: 'wrap', marginTop: S.L }}>
-          <Button variant="destructive" size="M" label="Clear activity" onClick={clearActivity} />
-          <Button variant="secondary" size="M" customFill={p.Base.Surface[1]} label="Check update" onClick={checkUpdate} />
+          <Button variant="primary" state="error" size="M" label="Clear activity" onClick={clearActivity} />
+          <Button variant="secondary" size="M" label="Check update" onClick={checkUpdate} />
         </MorphDiv>
         <MorphDiv style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: S.L, marginTop: S.L }}>
           <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Automatic update checks</div>
@@ -303,7 +303,7 @@ export default function App() {
         <div style={{ fontSize: T.Title.S.fontSize, fontWeight: T.Title.S.fontWeight }}>Reset pairing</div>
         <p style={{ margin: `${S.XS}px 0 0`, color: p.Base.Content[2], fontSize: T.Body.M.fontSize, lineHeight: T.Body.M.lineHeight }}>Remove every paired agent. Your settings stay. Pair again with a new code from Home. Use this when an agent is stuck connecting.</p>
         <MorphDiv style={{ marginTop: S.L }}>
-          <Button variant="destructive" size="M" label={resetArmed ? 'Tap again to reset' : 'Reset pairing'} onClick={resetPairing} />
+          <Button variant="primary" state="error" size="M" label={resetArmed ? 'Tap again to reset' : 'Reset pairing'} onClick={resetPairing} />
         </MorphDiv>
       </MorphSection>
     </>}
