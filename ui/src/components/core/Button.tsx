@@ -7,12 +7,11 @@
  * - Imports adapted to ./sub-components/* and ./sub-components/theme-shim (dark tokens).
  * - soundService: exact Shade-DS services/soundService.ts at ../../services/soundService;
  *   playSound('success' | 'tick' | 'whisper') calls restored verbatim.
- * - Named export `Button` added alongside default export, `customRadius` accepts number | 'full',
- *   and `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
+ * - Named export `Button` added alongside default export, `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
  * - Inline `width: '100%'` removed from `baseStyles` so buttons default to intrinsic `auto` width
  *   (fit content) instead of overriding CSS classes (`.btn-auto`, `.composer-btn`,
  *   `.composer-btn-talk`, `.panel-close`, `.menu-btn`, `.composer-add`, `.settings-back`,
- *   `.rail-btn`); caller `style.width` still takes precedence via `...style`.
+ *   `.rail-btn`). No overrides: pill Radius.Full always, no override props.
  *
  * CORE RESTRUCTURE NOTE:
  * This is a pure, generic, production-ready "base" UI Button. It is 100% portable for other react projects.
@@ -20,9 +19,9 @@
  * To undo: replace its entire contents with /components/staged/Button.tsx.
  */
 import React from 'react';
-import { motion, type MotionValue, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
-import { shadeMorphTransition } from '../../theme';
+import { buttonSpring } from '../../motion';
 import { playSound } from '../../services/soundService';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
@@ -33,23 +32,20 @@ export type ButtonVariant = 'primary' | 'secondary' | 'tertiary';
 export type ButtonState = 'default' | 'error' | 'success';
 export type ButtonSize = 'S' | 'M' | 'L';
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'style' | 'className'> {
   variant?: ButtonVariant;
   state?: ButtonState;
   size?: ButtonSize;
   label?: string;
   successLabel?: string;
   icon?: React.ReactNode;
-  customRadius?: number | string | MotionValue<string>;
   disabled?: boolean;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
-  style?: React.CSSProperties;
   enableSuccess?: boolean;
-  // Allow custom motion values
-  animate?: any;
-  whileHover?: any;
-  whileTap?: any;
-  transition?: any;
+  /** Canonical layout only (no overrides): fill parent width. */
+  fullWidth?: boolean;
+  /** Canonical alignment only: text-link rows align glyph edge. */
+  align?: 'center' | 'start';
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
@@ -59,18 +55,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   label,
   successLabel,
   icon,
-  customRadius,
   disabled = false,
   onClick,
-  style,
   children,
   type = 'button',
   enableSuccess = false,
-  // standard motion attributes can be default or customized
-  animate,
-  whileHover,
-  whileTap,
-  transition,
+  fullWidth = false,
+  align = 'center',
   ...rest
 }, ref) => {
   const { theme } = useTheme();
@@ -205,13 +196,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const baseStyles: React.CSSProperties = {
     position: 'relative',
     display: 'inline-flex',
-    width: 'auto',
+    width: fullWidth ? '100%' : 'auto',
     height: 'auto',
     maxWidth: '100%',
     boxSizing: 'border-box',
     textAlign: 'center',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: align === 'start' ? 'flex-start' : 'center',
     gap: theme.space['Space.S'],
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? theme.opacity['Opacity.Disabled'] : 1,
@@ -240,14 +231,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     return iconProp;
   };
 
-  const resolvedRadius =
-    customRadius === undefined
-      ? theme.radius['Radius.Full']
-      : typeof customRadius === 'number'
-      ? `${customRadius}px`
-      : customRadius === 'full'
-      ? theme.radius['Radius.Full']
-      : customRadius;
+  const resolvedRadius = theme.radius['Radius.Full']; // pill only, no overrides (Shifat 2026-12-29)
 
   return (
     <motion.button
@@ -258,13 +242,12 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       style={{
         ...baseStyles,
         borderRadius: resolvedRadius,
-        ...style,
         background: 'transparent', // We'll use a layered background for the mask slide
       }}
       disabled={disabled}
       type={type}
-      whileHover={disabled || reducedMotion ? undefined : (whileHover || { scale: 1.02, y: -1 })}
-      whileTap={disabled || reducedMotion ? undefined : (whileTap || { scale: 0.95, y: 1 })}
+      whileHover={disabled || reducedMotion ? undefined : { scale: 1.02, y: -1 }}
+      whileTap={disabled || reducedMotion ? undefined : { scale: 0.95, y: 1 }}
       animate={
         reducedMotion
           ? { scale: 1, y: 0, boxShadow: getButtonShadow() }
@@ -272,10 +255,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
               scale: isClicking ? 0.95 : (isTouchPress ? 1.05 : 1),
               y: isClicking ? 1 : (isTouchPress ? -2 : 0),
               boxShadow: getButtonShadow(),
-              ...(animate || {})
             }
       }
-      transition={reducedMotion ? { duration: 0 } : ({ ...(transition || { type: 'spring', stiffness: 400, damping: 30 }), layout: shadeMorphTransition })}
+      transition={reducedMotion ? { duration: 0 } : buttonSpring}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
@@ -303,7 +285,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       />
 
       {/* Content Container - Rendered with zero-layout-shift preservation */}
-      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, maxWidth: '100%' }}>
+      <motion.div layout="position" style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, width: '100%', maxWidth: '100%' }}>
         {/* Default Content (Always in flow, determines button size) */}
         <div
           style={{
@@ -322,7 +304,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           {icon && renderIcon(icon)}
           {children || (label && <span>{label}</span>)}
         </div>
-      </div>
+      </motion.div>
 
       {/* Smart Interaction Layers */}
       {!disabled && (

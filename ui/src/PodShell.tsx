@@ -157,7 +157,7 @@ export default function PodShell(props: PodShellProps) {
   // raw button element: same StateLayer hover (Time.3x), no tap highlight.
   const textLink = (text: string, onClick: () => void, state: 'default' | 'error' | 'success' = 'default') => (
     <Button variant="tertiary" state={state} size="S" label={text} onClick={onClick}
-      style={{ height: 'auto', padding: `${S.S}px ${S.L}px`, margin: `-${S.S}px -${S.L}px`, fontFamily: shadeFonts.Readable, fontSize: T.Label.L.fontSize, fontWeight: T.Label.L.fontWeight, lineHeight: T.Label.L.lineHeight, whiteSpace: 'nowrap' }} />
+      />
   );
   const toggleRow = (r: PodToggleRow) => (
     <MorphDiv style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: S.L }}>
@@ -246,7 +246,7 @@ export default function PodShell(props: PodShellProps) {
             <h1 style={{ margin: 0, fontSize: T.Title.M.fontSize, lineHeight: T.Title.M.lineHeight, fontWeight: T.Title.M.fontWeight, whiteSpace: 'nowrap' }}>{props.name}</h1>
           </MorphDiv>
           <MorphDiv style={{ display: 'flex', alignItems: 'center', gap: S.M }}>
-            <MorphDiv style={{ flex: 'none' }}><Button variant="secondary" size="M" style={{ width: S['3XL'], height: S['3XL'], flex: 'none' }} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            <MorphDiv style={{ flex: 'none' }}><Button variant="secondary" size="M" aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               icon={mode === 'dark' ? <Sun size={S.L + S.XS} weight="bold" /> : <Moon size={S.L + S.XS} weight="bold" />} onClick={props.onToggleMode} /></MorphDiv>
             <MorphDiv style={{ width: `min(${S['9XL'] + S['5XL']}px, calc(100vw - ${S['9XL'] + S['5XL'] + S['3XL'] + S.XL + S.L + S.S}px))`, flex: 'none' }}>
               <SegmentedTab ariaLabel={`${props.name} pages`} layoutId="pod-pages" activeTab={page} onTabClick={props.onPage}
@@ -371,7 +371,7 @@ export default function PodShell(props: PodShellProps) {
           <MorphSection style={card} aria-label="Network">
             {title('Network')}
             <MorphDiv style={{ marginTop: S.L }}>
-              <SegmentedTab nested ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
+              <SegmentedTab ariaLabel="Network" layoutId="pod-network" activeTab={props.network.value} onTabClick={props.network.onChange} tabs={props.network.options} />
             </MorphDiv>
             <MorphDiv style={{ marginTop: S.XS }}>{body(props.network.helper)}</MorphDiv>
             <MorphExpand open={!!props.network.advanced && !networkOpen}>
@@ -416,8 +416,8 @@ export default function PodShell(props: PodShellProps) {
             <Input style={{ boxSizing: 'border-box' }} ariaLabel={props.webhook.appsLabel ?? 'Site filter'} value={props.webhook.apps} placeholder={props.webhook.appsPlaceholder ?? 'web.whatsapp.com, mail.google.com'} onChange={e => props.webhook.onApps(e.target.value)} />
             <MorphDiv style={{ marginTop: S.XS }}>{body(props.webhook.appsHint ?? 'Leave blank to send alerts for every allowed site.')}</MorphDiv>
             <MorphDiv style={{ display: 'flex', gap: S.M, marginTop: S.L }}>
-              <MorphDiv style={{ flex: 1 }}><Button variant="primary" size="L" style={{ width: '100%' }} label="Save" onClick={props.webhook.onSave} /></MorphDiv>
-              <MorphDiv style={{ flex: 1 }}><Button variant="secondary" size="L" style={{ width: '100%' }} label="Send test" onClick={props.webhook.onTest} /></MorphDiv>
+              <MorphDiv style={{ flex: 1 }}><Button fullWidth variant="primary" size="L" label="Save" onClick={props.webhook.onSave} /></MorphDiv>
+              <MorphDiv style={{ flex: 1 }}><Button fullWidth variant="secondary" size="L" label="Send test" onClick={props.webhook.onTest} /></MorphDiv>
             </MorphDiv>
           </MorphSection>
           <MorphPresence open={!!props.debug} collapseGap={prox.card}><MorphSection style={card} aria-label="Debug console">

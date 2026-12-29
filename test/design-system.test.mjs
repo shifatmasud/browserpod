@@ -94,7 +94,7 @@ test('zero opacity animation and no Content3 text in ui/src', () => {
 test('buttons keep >=48 auto Shade padding with soft ripple', () => {
   const btn = fs.readFileSync(new URL('../ui/src/components/core/Button.tsx', import.meta.url), 'utf8');
   assert.match(btn, /minHeight: theme\.space\['Space\.5XL'\], minWidth: theme\.space\['Space\.5XL'\]/);
-  assert.match(btn, /width: 'auto'/);
+  assert.match(btn, /width: fullWidth \? '100%' : 'auto'/);  // canonical fullWidth, no style override
   assert.match(btn, /<RippleLayer/);
   const theme = fs.readFileSync(new URL('../ui/src/theme.ts', import.meta.url), 'utf8');
   assert.match(theme, /"5XL": 48/);
