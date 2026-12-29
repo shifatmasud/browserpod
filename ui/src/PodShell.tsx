@@ -5,7 +5,6 @@ import Button from './components/core/Button';
 import Input from './components/core/Input';
 import Toggle from './components/core/Toggle';
 import SegmentedTab from './components/core/SegmentedTab';
-import Accordion from './components/core/Accordion';
 import { HoverPillRows } from './components/core/HoverPillRows';
 import { AnimatePresence, MorphDiv, MorphExpand, MorphHeader, MorphPageSwap, MorphPresence, MorphRoot, MorphRow, MorphSection } from './components/core/sub-components/Morph';
 import { diffusedBorderColor, diffusedBorderStrongOpacity, getBorder1px, getBorder1pxEdge, getShadePalette, shadeFonts, shadeTokens, type ShadeResolvedTheme } from './theme';
@@ -408,7 +407,6 @@ export default function PodShell(props: PodShellProps) {
               {title('Activity alerts')}{label(props.webhook.status)}
             </MorphDiv>
             {body(props.webhook.body)}
-            <MorphDiv style={{ marginTop: S.M }}><Accordion title="Alert settings">
             {fieldLabel('Alert link')}
             <Input style={{ boxSizing: 'border-box' }} ariaLabel="Alert link" value={props.webhook.url} placeholder="https://example.com/hook" onChange={e => props.webhook.onUrl(e.target.value)} />
             {fieldLabel('Safety key (optional)')}
@@ -421,7 +419,6 @@ export default function PodShell(props: PodShellProps) {
               <MorphDiv style={{ flex: 1 }}><Button fullWidth variant="primary" size="L" label="Save" onClick={props.webhook.onSave} /></MorphDiv>
               <MorphDiv style={{ flex: 1 }}><Button fullWidth variant="secondary" size="L" label="Send test" onClick={props.webhook.onTest} /></MorphDiv>
             </MorphDiv>
-            </Accordion></MorphDiv>
           </MorphSection>
           <MorphPresence open={!!props.debug} collapseGap={prox.card}><MorphSection style={card} aria-label="Debug console">
             {title('Debug console')}
