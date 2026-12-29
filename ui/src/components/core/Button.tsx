@@ -7,11 +7,12 @@
  * - Imports adapted to ./sub-components/* and ./sub-components/theme-shim (dark tokens).
  * - soundService: exact Shade-DS services/soundService.ts at ../../services/soundService;
  *   playSound('success' | 'tick' | 'whisper') calls restored verbatim.
- * - Named export `Button` added alongside default export, `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
+ * - Named export `Button` added alongside default export, `customRadius` accepts number | 'full',
+ *   and `ReturnType<typeof setTimeout>` replaces `NodeJS.Timeout` for browser tsconfig compatibility.
  * - Inline `width: '100%'` removed from `baseStyles` so buttons default to intrinsic `auto` width
  *   (fit content) instead of overriding CSS classes (`.btn-auto`, `.composer-btn`,
  *   `.composer-btn-talk`, `.panel-close`, `.menu-btn`, `.composer-add`, `.settings-back`,
- *   `.rail-btn`). No overrides: pill Radius.Full always, no override props.
+ *   `.rail-btn`); caller `style.width` still takes precedence via `...style`.
  *
  * CORE RESTRUCTURE NOTE:
  * This is a pure, generic, production-ready "base" UI Button. It is 100% portable for other react projects.
@@ -19,49 +20,57 @@
  * To undo: replace its entire contents with /components/staged/Button.tsx.
  */
 import React from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, type MotionValue, useMotionValue, useReducedMotion } from 'framer-motion';
 import { useTheme } from './sub-components/theme-shim';
-import { buttonSpring } from '../../motion';
+import { shadeMorphTransition } from '../../theme';
 import { playSound } from '../../services/soundService';
 import StateLayer from './sub-components/StateLayer';
 import RippleLayer from './sub-components/RippleLayer';
 import SuccessLayer from './sub-components/SuccessLayer';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'tertiary';
-/** One Button (Shifat 2026-12-29): 3 variants x Error/Success states. No bespoke color escapes. */
-export type ButtonState = 'default' | 'error' | 'success';
+export type ButtonVariant = 'primary' | 'secondary' | 'tertiary' | 'outline' | 'destructive';
 export type ButtonSize = 'S' | 'M' | 'L';
 
-export interface ButtonProps extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'style' | 'className'> {
+export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
-  state?: ButtonState;
   size?: ButtonSize;
   label?: string;
   successLabel?: string;
   icon?: React.ReactNode;
+  customFill?: string | MotionValue<string>;
+  customColor?: string | MotionValue<string>;
+  customRadius?: number | string | MotionValue<string>;
   disabled?: boolean;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  style?: React.CSSProperties;
   enableSuccess?: boolean;
-  /** Canonical layout only (no overrides): fill parent width. */
-  fullWidth?: boolean;
-  /** Canonical alignment only: text-link rows align glyph edge. */
-  align?: 'center' | 'start';
+  // Allow custom motion values
+  animate?: any;
+  whileHover?: any;
+  whileTap?: any;
+  transition?: any;
 }
 
 export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   variant = 'primary',
-  state = 'default',
   size = 'M',
   label,
   successLabel,
   icon,
+  customFill,
+  customColor,
+  customRadius,
   disabled = false,
   onClick,
+  style,
   children,
   type = 'button',
   enableSuccess = false,
-  fullWidth = false,
-  align = 'center',
+  // standard motion attributes can be default or customized
+  animate,
+  whileHover,
+  whileTap,
+  transition,
   ...rest
 }, ref) => {
   const { theme } = useTheme();
@@ -122,14 +131,45 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     };
   }, []);
 
-  const semantic = state === 'error' ? theme.Color.Error : state === 'success' ? theme.Color.Success : null;
-  const resolvedFill = variant === 'tertiary' ? 'transparent'
-    : semantic && variant === 'primary' ? semantic.Surface['1']
-    : variant === 'primary' ? theme.Color.Accent.Surface['1']
-    : theme.Color.Base.Surface['3'];
-  const resolvedColor = semantic && variant !== 'primary' ? semantic.Content['1']
-    : variant === 'primary' ? (semantic ? semantic.Content['1'] : theme.Color.Accent.Content['1'])
-    : theme.Color.Base.Content['1'];
+  // Simple, elegant motion value handler for blank states
+  const useResolvedMotionValue = (prop: any, fallback: string): any => {
+    const isMV = prop && typeof prop === 'object' && 'get' in prop && 'on' in prop;
+    const resolvedMV = useMotionValue(isMV ? (prop.get() || fallback) : (prop || fallback));
+    
+    React.useEffect(() => {
+      const updateValue = () => {
+        const currentVal = isMV ? prop.get() : prop;
+        resolvedMV.set(currentVal || fallback);
+      };
+      
+      updateValue();
+      
+      if (isMV) {
+        const unsubscribe = prop.on("change", (v: any) => {
+          resolvedMV.set(v || fallback);
+        });
+        return unsubscribe;
+      }
+    }, [prop, isMV, fallback]);
+
+    return resolvedMV;
+  };
+
+  const fallbackBg = variant === 'primary' 
+    ? theme.Color.Accent.Surface['1'] 
+    : (variant === 'destructive' 
+       ? theme.Color.Error.Surface['1'] 
+       : (variant === 'secondary' ? theme.Color.Base.Surface['2'] : 'transparent'));
+
+  const fallbackColor = variant === 'primary' 
+    ? theme.Color.Accent.Content['1'] 
+    : (variant === 'destructive' 
+       ? theme.Color.Error.Content['1'] 
+       : theme.Color.Base.Content['1']);
+
+  const isOutlineOrTertiary = variant === 'outline' || variant === 'tertiary';
+  const resolvedFill = useResolvedMotionValue(isOutlineOrTertiary ? 'transparent' : customFill, fallbackBg);
+  const resolvedColor = useResolvedMotionValue(customColor, fallbackColor);
 
   const getButtonShadow = () => {
     // Standardize to 2 layers to prevent transition "snapping"
@@ -141,6 +181,9 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     switch (variant) {
       case 'primary':
         return `${theme.effects['Effect.Shadow.Drop.1']}, ${emptyShadow}`;
+      case 'destructive':
+        return `0 0 1px 0px ${theme.Color.Error.Content['1']}, ${theme.effects['Effect.Shadow.Drop.1']}`;
+      case 'outline':
       case 'secondary':
       case 'tertiary':
       default:
@@ -157,6 +200,18 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           border: 'none',
         };
       case 'secondary':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          border: 'none',
+        };
+      case 'outline':
+        return {
+          background: resolvedFill,
+          color: resolvedColor,
+          ...theme.border.getBorder1px(theme.Color.Base.Content['3']),
+        };
+      case 'destructive':
         return {
           background: resolvedFill,
           color: resolvedColor,
@@ -196,13 +251,13 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
   const baseStyles: React.CSSProperties = {
     position: 'relative',
     display: 'inline-flex',
-    width: fullWidth ? '100%' : 'auto',
+    width: 'auto',
     height: 'auto',
     maxWidth: '100%',
     boxSizing: 'border-box',
     textAlign: 'center',
     alignItems: 'center',
-    justifyContent: align === 'start' ? 'flex-start' : 'center',
+    justifyContent: 'center',
     gap: theme.space['Space.S'],
     cursor: disabled ? 'not-allowed' : 'pointer',
     opacity: disabled ? theme.opacity['Opacity.Disabled'] : 1,
@@ -231,23 +286,29 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
     return iconProp;
   };
 
-  const resolvedRadius = theme.radius['Radius.Full']; // pill only, no overrides (Shifat 2026-12-29)
+  const resolvedRadius =
+    customRadius === undefined
+      ? theme.radius['Radius.Full']
+      : typeof customRadius === 'number'
+      ? `${customRadius}px`
+      : customRadius === 'full'
+      ? theme.radius['Radius.Full']
+      : customRadius;
 
   return (
     <motion.button
-      data-variant={variant}
-      data-state={state}
       layout
       ref={localRef}
       style={{
         ...baseStyles,
         borderRadius: resolvedRadius,
+        ...style,
         background: 'transparent', // We'll use a layered background for the mask slide
       }}
       disabled={disabled}
       type={type}
-      whileHover={disabled || reducedMotion ? undefined : { scale: 1.02, y: -1 }}
-      whileTap={disabled || reducedMotion ? undefined : { scale: 0.95, y: 1 }}
+      whileHover={disabled || reducedMotion ? undefined : (whileHover || { scale: 1.02, y: -1 })}
+      whileTap={disabled || reducedMotion ? undefined : (whileTap || { scale: 0.95, y: 1 })}
       animate={
         reducedMotion
           ? { scale: 1, y: 0, boxShadow: getButtonShadow() }
@@ -255,9 +316,10 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
               scale: isClicking ? 0.95 : (isTouchPress ? 1.05 : 1),
               y: isClicking ? 1 : (isTouchPress ? -2 : 0),
               boxShadow: getButtonShadow(),
+              ...(animate || {})
             }
       }
-      transition={reducedMotion ? { duration: 0 } : buttonSpring}
+      transition={reducedMotion ? { duration: 0 } : ({ ...(transition || { type: 'spring', stiffness: 400, damping: 30 }), layout: shadeMorphTransition })}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
@@ -271,7 +333,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
         style={{
           position: 'absolute',
           inset: 0,
-          background: resolvedFill,
+          background: fallbackBg,
           zIndex: -2,
         }}
       />
@@ -285,7 +347,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
       />
 
       {/* Content Container - Rendered with zero-layout-shift preservation */}
-      <motion.div layout="position" style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, width: '100%', maxWidth: '100%' }}>
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minWidth: 0, maxWidth: '100%' }}>
         {/* Default Content (Always in flow, determines button size) */}
         <div
           style={{
@@ -304,21 +366,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(({
           {icon && renderIcon(icon)}
           {children || (label && <span>{label}</span>)}
         </div>
-      </motion.div>
+      </div>
 
       {/* Smart Interaction Layers */}
       {!disabled && (
         <>
           <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none', zIndex: 2 }}>
             <StateLayer 
-              color={semantic ? semantic.Surface['1'] : theme.Color.Accent.Surface['1']} 
+              color={resolvedColor} 
               opacity={theme.opacity['Opacity.Hover']}
               parentRef={localRef}
             />
           </div>
           <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', borderRadius: 'inherit', pointerEvents: 'none', zIndex: 2 }}>
             <RippleLayer 
-              color={semantic ? semantic.Surface['1'] : theme.Color.Accent.Surface['1']}
+              color={resolvedColor}
               opacity={theme.opacity['Opacity.Pressed']}
               parentRef={localRef}
             />
