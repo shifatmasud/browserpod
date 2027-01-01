@@ -11,8 +11,8 @@ in `test/podlink.test.mjs`).
 | Plane | Tool | Semantics |
 |---|---|---|
 | Video | `browser_screencast` `start\|stop\|frame\|status` | CDP `Page.startScreencast` JPEG frames. Every frame acked immediately (`Page.screencastFrameAck`) or CDP stalls; bounded queue (2), drop-old, latest-wins. `frame` returns the newest JPEG only — stale frames are dropped, never queued behind RPC. Static page = zero frames = zero cost. Firefox: no debugger API, named error, use `browser_screenshot`. |
-| State | `browser_observe` | DOM semantic tree + CDP AX tree (`Accessibility.getFullAXTree`, capped 300). First call = snapshot with `seq`; pass `sinceSeq` back for a diff (`added`/`removed`/`changed`, semantic keys that survive ref renumbering). Stale/missing `sinceSeq` or oversized diff = resync snapshot. Password values redacted at source. |
-| Control | `browser_run` | One local script of semantic intents under the lease, executed in the extension: `tap`/`type`/`key`/`scroll`/`navigate`/`wait`/`assert`/`read`. Target = `{ref}` or `{name,role,tag,type}` (uniqueness enforced) or `{x,y}` documented fallback. Waits are event-driven (MutationObserver/CDP/tab events), never sleeps or snapshot polling. Divergence (missing/ambiguous target, wait timeout, lease loss) stops the script and returns `failedStep` + context — never blind-retries. Result carries the final observe diff. Typed text never echoed (length only). |
+| State | `browser_observe` | DOM semantic tree + CDP AX tree (`Accessibility.getFullAXTree`, capped 300). First call = snapshot with `seq`; pass `sinceSeq` back for a diff (`added`/`removed`/`changed`, semantic keys that survive ref renumbering). Stale/missing `sinceSeq` or oversized diff = resync snapshot. Every message carries `capturedAt` (collect start) + `ageMs`; a capture older than the last emitted tree returns `type:"stale"` without advancing `seq` or clobbering the fresh tree, and the receiver rejects replayed snapshots / older-captured diffs. Password values redacted at source. |
+| Control | `browser_run` | One local script of semantic intents under the lease, executed in the extension: `tap`/`type`/`key`/`scroll`/`navigate`/`wait`/`assert`/`read`. Target = `{ref}` or `{name,role,tag,type}` (uniqueness enforced) or `{x,y}` documented fallback. Waits are event-driven (MutationObserver/CDP/tab events), never sleeps or snapshot polling. Divergence (missing/ambiguous target, wait timeout, lease loss) stops the script and returns `failedStep` + context — never blind-retries. Speculative prep overlaps event waits for the next step only when reversible (snapshot/target resolution for tap/type/read/wait/assert; navigate/key/scroll are never prepped), is deduped with the real snapshot fetch, and is discarded if input lands mid-prep — prep itself never inputs. Result carries the final observe diff. Typed text never echoed (length only). |
 | Presence | `browser_interrupt` + cursor/lease in observe/run results | Single-driver lease with heartbeat + expiry; cursor (position + intent) shown as the agent overlay during `browser_run`. Interrupt revokes the lease (a running script halts before its next input), stops screencast, hides overlay. Owner Pause does the same. |
 
 ## Example: one model turn for a whole flow
@@ -33,10 +33,15 @@ The extension cannot listen, so both paths are persistent outbound
 WebSockets held simultaneously when configured: **direct** to the owner's
 companion (`/bridge/ws`, loopback/LAN/tailnet, preferred — no relay hop)
 and **relay** to the owner's Cloudflare Worker (fallback). Keepalive
-ping/pong every 20s per link measures RTT; no pong in 55s closes and
-reconnects with backoff. `browser_status`, `/health`, observe and run
+ping/pong every 20s per link measures RTT **only while a lease,
+command, or screencast is live** (wake discipline: idle sends no
+keepalive and the MV3 worker sleeps; connect/auth still sends one RTT
+ping, and the 1-minute alarm reconnects a dropped socket). While live,
+no pong in 55s closes and reconnects with backoff. Tradeoff, named:
+the first command after a long idle may wait for that alarm reconnect
+(<=1 min) instead of finding a warm socket. `browser_status`, `/health`, observe and run
 results report `transport: {preferred: direct|relay, direct:{online,
-rttMs}, relay:{online,rttMs}}`. Commands serialize across links (single
+rttMs}, relay:{online,rttMs}, wake:{keepalive:"lease-only",active,inFlight}}`. Commands serialize across links (single
 driver); `browser_interrupt` bypasses the queue. Long-poll remains only
 for older extensions. Semantic targets resolve first; raw `{x,y}` is the
 documented coordinate fallback (`via: semantic|coordinate` on click).

@@ -1,6 +1,6 @@
 {
   "name": "browserpod",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "type": "module",
   "license": "MIT",
   "description": "Extension + your own Cloudflare Worker relay by default (local companion optional): paired AI agents control your real browser over MCP",

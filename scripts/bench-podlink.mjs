@@ -111,6 +111,23 @@ console.log('\nMuse browser comparison: 10 steps = 10 model turns (screenshot+de
 for (const turnS of [3, 8, 15]) console.log(`  model turn ${turnS}s/step -> ${turnS * 10}s/flow vs PodLink 1 turn + local script above`);
 
 
+// Speculative prep + wake discipline + freshness (v0.2.7): counted, not timed.
+{ let fetches = 0;
+  const cache = new P.SnapshotCache({ maxAgeMs: 10000 });
+  const fetch = async () => { fetches++; return snapB; };
+  await cache.prep(fetch); await cache.get(fetch);
+  console.log(`speculative prep: prep+get snapshot fetches = ${fetches} (1 = deduped, prep overlaps wait)`);
+  const idlePings = Array.from({ length: 180 }, (_, i) =>
+    P.keepaliveDue({ lastPingAt: i * 20000, now: (i + 1) * 20000 })).filter(Boolean).length;
+  const leasedPings = Array.from({ length: 180 }, (_, i) =>
+    P.keepaliveDue({ leaseActive: true, lastPingAt: i * 20000, now: (i + 1) * 20000 })).filter(Boolean).length;
+  console.log(`keepalive pings/hour/link: idle ${idlePings} (was 180), leased ${leasedPings}`);
+  const plane = new P.StatePlane({});
+  plane.observe({ ...snapA, capturedAt: 2000 }, null);
+  const stale = plane.observe({ ...snapB, capturedAt: 1000 }, 1);
+  console.log(`stale capture: type=${stale.type} seq=${stale.seq} (fresh tree kept, seq frozen)`);
+}
+
 // --- Transport bench: MEASURED loopback direct WS vs long-poll ----------
 // Real companion server on 127.0.0.1, fake extension answering instantly.
 // This measures transport only (no Chrome, no page): direct persistent

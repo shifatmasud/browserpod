@@ -246,3 +246,82 @@ test('script: wait uses adapter event wait, never snapshot polling', async () =>
   const out2 = await P.runScript([{ intent: 'wait', text: 'never', timeoutMs: 10 }], adapter2, {});
   assert.equal(out2.ok, false); assert.match(out2.error, /wait_timeout/);
 });
+
+test('freshness: stale capture never clobbers newer tree; messages carry age', () => {
+  let now = 10000;
+  const plane = new P.StatePlane({ now: () => now });
+  const m1 = plane.observe(snap([el('e0', 'A')], { capturedAt: 9000 }), null);
+  assert.equal(m1.capturedAt, 9000); assert.equal(m1.ageMs, 1000);
+  const m2 = plane.observe(snap([el('e0', 'A'), el('e1', 'B')], { capturedAt: 9500 }), m1.seq);
+  assert.equal(m2.type, 'diff'); assert.equal(m2.capturedAt, 9500);
+  // A slow collect that started earlier lands late: rejected, seq frozen.
+  const stale = plane.observe(snap([el('e0', 'OLD')], { capturedAt: 9200 }), m2.seq);
+  assert.equal(stale.type, 'stale'); assert.equal(stale.seq, m2.seq);
+  assert.equal(stale.lastCapturedAt, 9500);
+  const m3 = plane.observe(snap([el('e0', 'A'), el('e1', 'B'), el('e2', 'C')], { capturedAt: 9600 }), m2.seq);
+  assert.equal(m3.type, 'diff', 'diff still bases on the fresh tree, not the stale one');
+  assert.equal(m3.added[0].name, 'C');
+  // Receiver: replayed old snapshot / older-captured diff never regress state.
+  const rx = new P.StateReceiver();
+  assert.equal(rx.apply(m1).ok, true); assert.equal(rx.apply(m2).ok, true);
+  assert.equal(rx.apply(m1).stale, true, 'old snapshot replay rejected');
+  assert.equal(rx.state.elements.length, 2);
+  assert.equal(rx.apply({ type: 'diff', seq: 3, baseSeq: 2, capturedAt: 9400, added: [], removed: [], changed: [] }).stale, true);
+  assert.equal(rx.seq, 2);
+});
+
+test('speculative prep: reversible only, deduped, discarded by input', async () => {
+  assert.equal(P.isReversiblePrep({ intent: 'tap', target: { name: 'Go' } }), true);
+  assert.equal(P.isReversiblePrep({ intent: 'read' }), true);
+  for (const intent of ['navigate', 'key', 'scroll', 'bogus'])
+    assert.equal(P.isReversiblePrep({ intent }), false, intent + ' is never prepped');
+  let fetches = 0, release;
+  const cache = new P.SnapshotCache({ maxAgeMs: 10000 });
+  const fetch = () => new Promise(r => { fetches++; release = () => r({ n: fetches }); });
+  const prep = cache.prep(fetch);
+  const got = cache.get(fetch); // joins the in-flight prep, no second fetch
+  assert.equal(fetches, 1);
+  release();
+  assert.equal((await prep).n, 1); assert.equal((await got).n, 1);
+  // Input lands while a prep is in flight: its result is discarded.
+  cache.invalidate();
+  const prep2 = cache.prep(fetch); assert.equal(fetches, 2);
+  cache.invalidate(); release(); await prep2;
+  const got2 = cache.get(fetch); assert.equal(fetches, 3, 'discarded prep never served');
+  release(); assert.equal((await got2).n, 3);
+  // Failed prep is swallowed and the next get retries fresh.
+  cache.invalidate();
+  assert.equal(await cache.prep(async () => { throw new Error('gone'); }), null);
+  assert.equal((await cache.get(async () => ({ n: 9 }))).n, 9);
+});
+
+test('script: prep fires during event wait for reversible next step only', async () => {
+  const prepped = [], calls = [];
+  const page = snap([el('e0', 'Go')]);
+  const adapter = {
+    snapshot: async () => page,
+    prep: async step => { prepped.push(step.intent); },
+    waitFor: async () => true,
+    click: async t => calls.push(t.ref),
+    type: async () => {}, key: async () => {}, scroll: async () => {}, navigate: async () => {},
+  };
+  const out = await P.runScript([
+    { intent: 'wait', text: 'ready', timeoutMs: 1000 },
+    { intent: 'tap', target: { name: 'Go' } },
+    { intent: 'wait', text: 'done', timeoutMs: 1000 },
+    { intent: 'navigate', url: 'https://x.test/2' },
+  ], adapter, {});
+  assert.equal(out.ok, true);
+  assert.deepEqual(prepped, ['tap'], 'navigate is never speculatively prepped');
+  assert.deepEqual(calls, ['e0'], 'prep itself never inputs');
+});
+
+test('wake discipline: keepalive only while lease/work, never idle', () => {
+  const base = { lastPingAt: 0, now: 60000, intervalMs: 20000 };
+  assert.equal(P.keepaliveDue({ ...base }), false, 'idle pod sleeps: no ping');
+  assert.equal(P.keepaliveDue({ ...base, leaseActive: true }), true);
+  assert.equal(P.keepaliveDue({ ...base, inFlight: 1 }), true);
+  assert.equal(P.keepaliveDue({ ...base, screencastRunning: true }), true);
+  assert.equal(P.keepaliveDue({ leaseActive: true, lastPingAt: 50000, now: 60000, intervalMs: 20000 }), false,
+    'interval still respected while leased');
+});

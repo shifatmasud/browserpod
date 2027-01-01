@@ -58,7 +58,7 @@ export class RelayCore{
     return{clients:s.clients.length};}
   async status(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();
-    return{version:'0.2.6',paused:s.paused,extensionOnline:!!this.ext,transport:this.transportStatus(),
+    return{version:'0.2.7',paused:s.paused,extensionOnline:!!this.ext,transport:this.transportStatus(),
       clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes})),
       activity:s.activity,sentry:{configured:this.sentry.configured}};}
   async clearActivity(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
@@ -92,7 +92,7 @@ export class RelayCore{
     if(!client)return err(-32000,'unauthorized: pair first');
     if(msg.id===undefined)return null;
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.6'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.7'}});
     if(msg.method==='ping')return reply({});
     const allowed=t=>client.scopes.includes(t.scope)||(t.scope==='browser:read'&&client.scopes.includes('browser:control'));
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(allowed).map(({scope,...t})=>t)});
@@ -101,7 +101,7 @@ export class RelayCore{
       if(!allowed(tool))return err(-32001,'scope_required: '+tool.scope);
       const s=await this.state();if(s.paused)return err(-32002,'paused');
       try{const out=name==='browser_status'
-          ?{extensionOnline:!!this.ext,paused:s.paused,version:'0.2.6',transport:this.transportStatus(),clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,20)}
+          ?{extensionOnline:!!this.ext,paused:s.paused,version:'0.2.7',transport:this.transportStatus(),clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,20)}
           :await this.dispatch(name,args);
         s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'ok',
           ...(name==='browser_type'?{textLength:(args.text||'').length}:{})},...s.activity].slice(0,200);

@@ -1,7 +1,8 @@
 // BrowserPod extension service worker. Transport: ONE persistent outbound
 // WebSocket per configured path — direct to the owner's companion
 // (loopback/LAN/tailnet, preferred) and/or relay to the owner's own
-// Cloudflare Worker (fallback) — both keepalive ping/pong with RTT.
+// Cloudflare Worker (fallback) — keepalive ping/pong with RTT only
+// while a lease/command/screencast is live; idle worker sleeps.
 // Executes tools via
 // tabs/scripting + debugger (CDP).
 // Chrome uses chrome.debugger (trusted input, console+network capture).
@@ -277,6 +278,7 @@ async function waitForCondition(tabId,step,timeoutMs){
 // PodLink state collection: DOM semantic tree + (Chrome) AX tree, one
 // node list for diffing. AX failure degrades to DOM-only, named in result.
 async function collectState(tabId){
+  const capturedAt=Date.now(); // stamp at collect start: honest oldest age
   // DOM snapshot and AX tree are independent reads: pipeline them instead
   // of paying both round-trips serially on every observe/run. AX is
   // enabled once per tab, not once per collect.
@@ -291,7 +293,7 @@ async function collectState(tabId){
     }catch(e){axEnabled.delete(tabId);return{ax:[],axError:String(e.message||e).slice(0,120)};}
   })();
   const [dom,{ax,axError}]=await Promise.all([execIn(tabId,snapshotFn),axP]);
-  return {...dom,elements:[...(dom.elements||[]),...ax],axNodes:ax.length,axError};
+  return {...dom,capturedAt,elements:[...(dom.elements||[]),...ax],axNodes:ax.length,axError};
 }
 function planeFor(tabId){
   let p=statePlanes.get(tabId);
@@ -309,7 +311,8 @@ const tools={
   async browser_navigate(a){ if(a.newTab)return tools.browser_tab_new(a);
     const t=await activeTab(a.tabId); await B.tabs.update(t.id,{url:a.url});
     const nt=await waitForTabLoad(t.id,a.url); return{tabId:nt.id,url:nt.url,title:nt.title};},
-  async browser_snapshot(a){const t=await activeTab(a.tabId);return{tabId:t.id,...await execIn(t.id,snapshotFn)};},
+  async browser_snapshot(a){const t=await activeTab(a.tabId);const capturedAt=Date.now();
+    return{tabId:t.id,capturedAt,...await execIn(t.id,snapshotFn)};},
   async browser_screenshot(a){const t=await activeTab(a.tabId);await hideAgentOverlay(t.id);
     if(hasCdp){const r=await cdp(t.id,'Page.captureScreenshot',{format:'png'});return{tabId:t.id,url:t.url,__image:r.data};}
     const du=await (B.tabs.captureTab?B.tabs.captureTab(t.id,{format:'png'})
@@ -402,8 +405,12 @@ const tools={
     if(!got.ok)throw new Error('lease_held_by_other: '+got.owner);
     const snapCache=new PL.SnapshotCache({maxAgeMs:40});
     const input=fn=>async(...args)=>{try{return await fn(...args);}finally{snapCache.invalidate();}};
+    const fetchSnap=()=>tools.browser_snapshot({tabId:t.id});
     const adapter={
-      snapshot:async()=>snapCache.get(()=>tools.browser_snapshot({tabId:t.id})),
+      snapshot:async()=>snapCache.get(fetchSnap),
+      // Reversible speculative prep only (snapshot/target resolution);
+      // runScript gates intents, input still fires under lease check.
+      prep:async step=>PL.isReversiblePrep(step)?snapCache.prep(fetchSnap):null,
       click:input(async target=>tools.browser_click({tabId:t.id,ref:target.ref||undefined,x:target.x,y:target.y})),
       type:input(async(target,text,submit)=>tools.browser_type({tabId:t.id,ref:target?.ref||undefined,text,submit})),
       key:input(async key=>tools.browser_key({tabId:t.id,key})),
@@ -501,33 +508,53 @@ async function checkUpdate(){
 // direct (companion, loopback/LAN/tailnet) is preferred, relay (owner's
 // Cloudflare Worker) is the fallback. Agents use whichever endpoint they
 // paired with; neither path blocks the other. Keepalive ping/pong every
-// 20s measures RTT per link and detects dead sockets (no pong in 55s =>
-// close + reconnect with backoff). Commands serialize across links so two
+// 20s while a lease/command/screencast is live measures RTT per link
+// and detects dead sockets (no pong in 55s => close + reconnect with
+// backoff); idle sends no keepalive and the worker sleeps. Commands
+// serialize across links so two
 // agents on different paths never interleave input; interrupt bypasses
 // the queue so it can halt a running script.
 const tracker=new PL.TransportTracker();
-const transportStatus=()=>tracker.summary();
+let inFlight=0;
+const wakeActive=()=>!!podLease.current()||inFlight>0||
+  [...screencasts.values()].some(s=>s.running);
+const transportStatus=()=>({...tracker.summary(),
+  wake:{keepalive:'lease-only',active:wakeActive(),inFlight}});
 const links={
   direct:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,pongSeen:false,timer:null},
   relay:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,pongSeen:false,timer:null},
 };
 let toolChain=Promise.resolve();
 function dispatchTool(cmd){
-  if(cmd.tool==='browser_interrupt')return runTool(cmd);
+  inFlight++;
+  const done=p=>p.finally(()=>{inFlight--;});
+  if(cmd.tool==='browser_interrupt')return done(runTool(cmd));
   const run=toolChain.then(()=>runTool(cmd));
   toolChain=run.catch(()=>{});
-  return run;
+  return done(run);
 }
 function pingLink(path){
   const l=links[path];
   if(!l.ws||l.ws.readyState!==1)return;
+  l.lastPingAt=Date.now();
   // Dead-socket close only once this peer has proved it pongs: an
   // older relay that never answers ping must not be churned.
   if(l.pongSeen&&l.lastPongAt&&Date.now()-l.lastPongAt>55000){try{l.ws.close();}catch{}return;}
   try{l.ws.send(JSON.stringify({type:'__bp_ping',seq:++l.pingSeq,t:Date.now(),
     rttMs:tracker.summary()[path].rttMs}));}catch{}
 }
-function pingLinks(){pingLink('direct');pingLink('relay');}
+// Wake discipline: interval/alarm pings only while lease/work live.
+// Idle: no ping, worker sleeps; alarm still reconnects dropped sockets
+// and connect/auth sends one RTT ping. Tradeoff, named: first command
+// after long idle may wait for the <=1min alarm reconnect.
+function pingLinks(){
+  const active=wakeActive();
+  for(const path of ['direct','relay']){
+    const l=links[path];
+    if(PL.keepaliveDue({leaseActive:active,lastPingAt:l.lastPingAt||0,now:Date.now()}))
+      pingLink(path);
+  }
+}
 async function startLink(path,cand,c){
   const l=links[path];
   if(l.ws||l.connecting)return;

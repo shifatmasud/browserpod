@@ -87,6 +87,7 @@
   }
   function normalizeSnapshot(s) {
     return { url: s.url || '', title: s.title || '', text: s.text || '',
+      capturedAt: Number.isFinite(s.capturedAt) ? s.capturedAt : null,
       elements: normalizeNodes(s.elements) };
   }
   const DIFF_FIELDS = ['ref', 'tag', 'role', 'type', 'name', 'x', 'y', 'disabled', 'focused', 'checked'];
@@ -128,33 +129,58 @@
   // Sender: monotonic seq, diff vs last sent; oversized diff (bulk
   // invalidate) degrades to a resync snapshot instead of a mega-diff.
   class StatePlane {
-    constructor({ maxDiffNodes = 120 } = {}) {
-      this.maxDiffNodes = maxDiffNodes; this.seq = 0; this.last = null;
+    constructor({ maxDiffNodes = 120, now = () => Date.now() } = {}) {
+      this.maxDiffNodes = maxDiffNodes; this.now = now;
+      this.seq = 0; this.last = null; this.lastCapturedAt = null;
+    }
+    // Freshness gate: a collect that started before the last emitted
+    // capture (slow DOM/AX race) must never clobber the fresher tree.
+    // Stale captures return type:'stale', seq does not advance, and the
+    // next diff still bases on the fresh tree. Unstamped snapshots are
+    // stamped at emit (capturedAt = now), so legacy callers stay fresh.
+    stamp(snapshot) {
+      const next = normalizeSnapshot(snapshot);
+      if (next.capturedAt === null) next.capturedAt = this.now();
+      return next;
+    }
+    stale(next) {
+      return this.lastCapturedAt !== null && next.capturedAt < this.lastCapturedAt
+        ? { type: 'stale', seq: this.seq, capturedAt: next.capturedAt,
+            lastCapturedAt: this.lastCapturedAt,
+            ageMs: Math.max(0, this.now() - next.capturedAt) }
+        : null;
     }
     emit(snapshot) {
-      const next = normalizeSnapshot(snapshot);
+      const next = this.stamp(snapshot);
+      const stale = this.stale(next); if (stale) return stale;
       const seq = ++this.seq;
-      if (!this.last) { this.last = next; return { type: 'snapshot', seq, resync: false, ...next }; }
+      const fresh = { capturedAt: next.capturedAt,
+        ageMs: Math.max(0, this.now() - next.capturedAt) };
+      this.lastCapturedAt = next.capturedAt;
+      if (!this.last) { this.last = next; return { type: 'snapshot', seq, resync: false, ...next, ...fresh }; }
       const d = diffSnapshots(this.last, next);
       const size = d.added.length + d.removed.length + d.changed.length;
       this.last = next;
       if (size > this.maxDiffNodes)
-        return { type: 'snapshot', seq, resync: true, reason: 'diff_overflow', ...next };
-      return { type: 'diff', seq, baseSeq: seq - 1, ...d };
+        return { type: 'snapshot', seq, resync: true, reason: 'diff_overflow', ...next, ...fresh };
+      return { type: 'diff', seq, baseSeq: seq - 1, ...d, ...fresh };
     }
     // Caller-driven observe: diff only when caller proves it holds the
     // current seq; otherwise a resync snapshot (never diff into the void).
     observe(snapshot, sinceSeq) {
       if (sinceSeq === null || sinceSeq === undefined || sinceSeq !== this.seq || !this.last) {
-        const next = normalizeSnapshot(snapshot);
-        this.last = next;
-        return { type: 'snapshot', seq: ++this.seq, resync: sinceSeq != null, ...next };
+        const next = this.stamp(snapshot);
+        const stale = this.stale(next); if (stale) return stale;
+        this.last = next; this.lastCapturedAt = next.capturedAt;
+        return { type: 'snapshot', seq: ++this.seq, resync: sinceSeq != null, ...next,
+          ageMs: Math.max(0, this.now() - next.capturedAt) };
       }
       return this.emit(snapshot);
     }
     snapshotMessage(reason) {
       const seq = ++this.seq;
       return { type: 'snapshot', seq, resync: true, reason: reason || 'requested',
+        capturedAt: this.lastCapturedAt,
         ...(this.last || { url: '', title: '', text: '', elements: [] }) };
     }
   }
@@ -162,10 +188,19 @@
   // Receiver: applies snapshot/diff in seq order; any gap => resync request,
   // state untouched (never guess across a gap).
   class StateReceiver {
-    constructor() { this.seq = 0; this.state = null; }
+    constructor() { this.seq = 0; this.state = null; this.capturedAt = null; }
     apply(msg) {
+      // Freshness: a replayed older snapshot or an older-captured diff
+      // never regresses applied state.
+      if (this.state && msg.type === 'snapshot' && msg.seq <= this.seq)
+        return { ok: false, stale: true, seq: this.seq, gotSeq: msg.seq };
+      if (this.capturedAt !== null && Number.isFinite(msg.capturedAt) &&
+          msg.capturedAt < this.capturedAt)
+        return { ok: false, stale: true, seq: this.seq, capturedAt: msg.capturedAt,
+          lastCapturedAt: this.capturedAt };
       if (msg.type === 'snapshot') {
         this.seq = msg.seq;
+        if (Number.isFinite(msg.capturedAt)) this.capturedAt = msg.capturedAt;
         this.state = { url: msg.url, title: msg.title, text: msg.text, elements: msg.elements || [] };
         return { ok: true, seq: this.seq };
       }
@@ -182,6 +217,7 @@
       this.state = { url: msg.url ?? this.state.url, title: msg.title ?? this.state.title,
         text: msg.text ?? this.state.text, elements: [...byKey.values()] };
       this.seq = msg.seq;
+      if (Number.isFinite(msg.capturedAt)) this.capturedAt = msg.capturedAt;
       return { ok: true, seq: this.seq };
     }
   }
@@ -232,16 +268,51 @@
   // event-driven (MutationObserver/CDP in the adapter), never snapshot
   // polling, so no settle floor is paid. Saves one full DOM snapshot
   // per read -> tap/type/read chain.
+  // Speculative prep is reversible only: snapshot + target resolution
+  // for a coming tap/type/read/wait/assert. navigate/key/scroll are
+  // never prepped — prep must be discardable with zero page effect.
+  const PREP_INTENTS = ['tap', 'click', 'type', 'read', 'wait', 'assert'];
+  function isReversiblePrep(step) {
+    return !!step && PREP_INTENTS.includes(step.intent);
+  }
   class SnapshotCache {
     constructor({ maxAgeMs = 40, now = () => Date.now() } = {}) {
-      this.maxAgeMs = maxAgeMs; this.now = now; this.snap = null; this.at = 0; this.dirty = true;
+      this.maxAgeMs = maxAgeMs; this.now = now; this.snap = null; this.at = 0;
+      this.dirty = true; this.inflight = null; this.gen = 0;
+    }
+    fresh() { return !this.dirty && this.snap && this.now() - this.at <= this.maxAgeMs; }
+    // Start the fetch early (e.g. during an event wait); get() joins the
+    // same in-flight fetch instead of paying a second snapshot. Errors
+    // are swallowed (prep is speculation) and clear the slot so the
+    // real get() retries fresh.
+    prep(fetch) {
+      if (this.fresh()) return Promise.resolve(this.snap);
+      if (this.inflight) return this.inflight;
+      const gen = this.gen;
+      this.inflight = (async () => {
+        try {
+          const snap = await fetch();
+          // Input landed mid-prep (invalidate bumped gen): discard.
+          if (gen === this.gen) { this.snap = snap; this.at = this.now(); this.dirty = false; }
+          return snap;
+        } catch { return null; }
+        finally { if (gen === this.gen) this.inflight = null; }
+      })();
+      return this.inflight;
     }
     async get(fetch) {
-      if (!this.dirty && this.snap && this.now() - this.at <= this.maxAgeMs) return this.snap;
-      this.snap = await fetch(); this.at = this.now(); this.dirty = false;
-      return this.snap;
+      if (this.fresh()) return this.snap;
+      if (this.inflight) {
+        const snap = await this.inflight;
+        if (snap && this.fresh()) return this.snap;
+        if (snap && !this.dirty && this.snap === snap) return snap;
+      }
+      const gen = this.gen;
+      const snap = await fetch();
+      if (gen === this.gen) { this.snap = snap; this.at = this.now(); this.dirty = false; }
+      return snap;
     }
-    invalidate() { this.dirty = true; }
+    invalidate() { this.dirty = true; this.gen++; this.inflight = null; }
   }
 
   // --- Control plane: semantic intents + local script runner -------------
@@ -314,6 +385,12 @@
             // polling is deleted — an adapter without an event source
             // fails loud instead of silently paying a poll floor.
             if (!adapter.waitFor) throw new Error('wait_requires_event_source');
+            // Speculative prep overlaps the event wait: snapshot/target
+            // resolution for the next step only if reversible; the
+            // input itself still fires later, under the lease check.
+            const next = steps[i + 1];
+            if (adapter.prep && isReversiblePrep(next))
+              Promise.resolve().then(() => adapter.prep(next)).catch(() => {});
             const found = await adapter.waitFor(step, timeoutMs);
             if (!found)
               throw new Error((step.intent === 'assert' ? 'assert_failed' : 'wait_timeout') +
@@ -409,7 +486,17 @@
     }
   }
 
+  // Wake discipline: keepalive pings only while a lease is held, a
+  // command is in flight, or a screencast runs. Idle, the worker sleeps
+  // (no 20s ping churn keeping it awake); the 1-minute alarm reconnects
+  // a dropped socket, and the next connect/auth sends one RTT ping.
+  function keepaliveDue({ leaseActive = false, inFlight = 0, screencastRunning = false,
+      lastPingAt = 0, now = Date.now(), intervalMs = 20000 } = {}) {
+    if (!leaseActive && !inFlight && !screencastRunning) return false;
+    return now - lastPingAt >= intervalMs;
+  }
+
   root.PodLink = { PLANES, envelope, LatestQueue, ScreencastSession, SnapshotCache, StatePlane,
-    StateReceiver, Lease, resolveTarget, conditionMet, runScript,
+    StateReceiver, Lease, resolveTarget, conditionMet, runScript, isReversiblePrep, keepaliveDue,
     normalizeSnapshot, diffSnapshots, classifyEndpoint, transportCandidates, TransportTracker };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
