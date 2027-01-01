@@ -18,7 +18,7 @@ const PL=globalThis.PodLink;
 const B=globalThis.browser||chrome;
 const hasCdp=typeof B.debugger?.attach==='function';
 const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set(), axEnabled=new Set();
-async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false,guard:true,control:true,keepAwake:true,autoUpdate:true,webhookUrl:'',webhookSecret:'',webhookApps:''});}
+async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false,guard:true,control:true,keepAwake:true,autoUpdate:true,autoPermission:false,autoPermissionAskAt:0,webhookUrl:'',webhookSecret:'',webhookApps:''});}
 // console/network capture only while configured and not paused - same outcome
 // as Chrome's capture-while-attached model, but explicit and uniform, so pause
 // means pause in both browsers. Fails closed until the first storage read.
@@ -620,9 +620,32 @@ async function connectLinks(){
     else if(links[path].ws){try{links[path].ws.close();}catch{}links[path].ws=null;tracker.setOnline(path,false);}
   }
 }
-B.runtime.onInstalled.addListener(connectLinks);
-B.runtime.onStartup.addListener(connectLinks);
+// Auto-permission resume/ask (owner opt-in, set when the owner saves
+// their relay/companion in the popup): granted => reconnect links;
+// grant missing (update added a permission, site access narrowed) =>
+// open options once per 6h for the owner's click — Chrome requires a
+// user gesture for permissions.request, never bypassed here.
+async function autoPermission(){
+  try{
+    const c=await cfg();
+    const man=B.runtime.getManifest();
+    const granted=B.permissions?.contains
+      ? await B.permissions.contains({permissions:man.permissions||[],origins:man.host_permissions||[]})
+      : true;
+    const action=PL.autoPermissionAction({optIn:!!c.autoPermission,paused:!!c.paused,
+      configured:!!((c.relay&&c.room)||c.secret),granted,lastAskAt:c.autoPermissionAskAt||0});
+    if(action==='resume')connectLinks();
+    else if(action==='ask'){
+      await B.storage.local.set({autoPermissionAskAt:Date.now()});
+      try{B.action?.setBadgeText({text:'!'});}catch{}
+      B.runtime.openOptionsPage?.();
+    }
+  }catch{}
+}
+B.runtime.onInstalled.addListener(()=>{connectLinks();autoPermission();});
+B.runtime.onStartup.addListener(()=>{connectLinks();autoPermission();});
 connectLinks();
+autoPermission();
 setInterval(pingLinks,20000);
 B.alarms?.create('browserpod-relay-keepalive',{periodInMinutes:1});
 B.alarms?.create('browserpod-update-check',{periodInMinutes:1440});

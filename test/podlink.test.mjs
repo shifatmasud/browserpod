@@ -325,3 +325,14 @@ test('wake discipline: keepalive only while lease/work, never idle', () => {
   assert.equal(P.keepaliveDue({ leaseActive: true, lastPingAt: 50000, now: 60000, intervalMs: 20000 }), false,
     'interval still respected while leased');
 });
+
+test('auto-permission: resume when granted, ask once rate-limited, paused/revoked stops', () => {
+  const base = { optIn: true, paused: false, configured: true, granted: true, lastAskAt: 0, now: 100000000 };
+  assert.equal(P.autoPermissionAction(base), 'resume');
+  assert.equal(P.autoPermissionAction({ ...base, granted: false }), 'ask');
+  assert.equal(P.autoPermissionAction({ ...base, granted: false, lastAskAt: base.now - 1000 }), 'none', 'rate-limited');
+  assert.equal(P.autoPermissionAction({ ...base, granted: false, lastAskAt: base.now - 7 * 3600e3 }), 'ask');
+  assert.equal(P.autoPermissionAction({ ...base, paused: true, granted: false }), 'none', 'pause stops auto-ask');
+  assert.equal(P.autoPermissionAction({ ...base, configured: false, granted: false }), 'none', 'revoked/unpaired stops');
+  assert.equal(P.autoPermissionAction({ ...base, optIn: false, granted: false }), 'none', 'owner opt-in required');
+});

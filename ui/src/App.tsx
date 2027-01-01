@@ -11,14 +11,14 @@ import { applyShadeTokens, diffusedBorderColor, getBorder1px, getShadePalette, s
 type Client = { id: string; name: string; scopes: string[] };
 type Activity = { at: string; tool: string; scope: string; outcome: string; textLength?: number };
 type Status = { version: string; paused: boolean; extensionOnline: boolean; clients: Client[]; activity: Activity[]; sentry: { configured: boolean } };
-type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; companion: string; secret: string; paused: boolean; theme: string; guard: boolean; control: boolean; keepAwake: boolean; autoUpdate: boolean; webhookUrl: string; webhookSecret: string; webhookApps: string };
+type Cfg = { mode: string; relay: string; room: string; deviceSecret: string; companion: string; secret: string; paused: boolean; theme: string; guard: boolean; control: boolean; keepAwake: boolean; autoUpdate: boolean; autoPermission: boolean; webhookUrl: string; webhookSecret: string; webhookApps: string };
 const params = new URLSearchParams(location.search);
 const isOptions = location.pathname.includes('options') || params.get('mode') === 'options';
 const chromeApi = (globalThis as any).chrome?.storage?.local;
 const ENTRY = 'https://browserpod.starfall.page'; // 1-tap OAuth relay entry, zero copy-paste
 
 
-const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark', guard: true, control: true, keepAwake: true, autoUpdate: true, webhookUrl: '', webhookSecret: '', webhookApps: '' };
+const EMPTY_CFG: Cfg = { mode: 'relay', relay: '', room: '', deviceSecret: '', companion: 'http://127.0.0.1:8765', secret: '', paused: false, theme: 'dark', guard: true, control: true, keepAwake: true, autoUpdate: true, autoPermission: false, webhookUrl: '', webhookSecret: '', webhookApps: '' };
 async function loadCfg(): Promise<Cfg> {
   if (chromeApi) return chromeApi.get(EMPTY_CFG);
   return { ...EMPTY_CFG, theme: params.get('theme') || 'dark' };
@@ -172,7 +172,7 @@ export default function App() {
   const mcpUrl = isCompanion ? cleanUrl(cfg.companion) + '/mcp' : hasMcpUrl ? cleanUrl(cfg.relay) + '/mcp?room=' + cfg.room : '—';
   const needRelayFirst = () => { setPage('home'); setSetupSkipped(false); setNotice(isCompanion ? 'Start the local app and Save its link in Network first.' : 'Add your free relay first: one tap, approve in Cloudflare, done.'); };
 
-  const saveNetwork = async () => { const c = await ensureIdentity({ ...cfg, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const { ok } = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Your pairing code is below.'); };
+  const saveNetwork = async () => { const c = await ensureIdentity({ ...cfg, autoPermission: true, relay: cleanUrl(cfg.relay), companion: cleanUrl(cfg.companion) }); setCfg(c); await saveCfg(c); const { ok } = await refresh(c); if (ok) setNotice(isCompanion ? 'Connected. Go to Home for your pairing code.' : 'Relay connected. Your pairing code is below.'); };
   // 1 tap, zero copy-paste: entry worker provisions the relay into the
   // user's own Cloudflare account via OAuth; extension polls the one-time
   // result with its secret nonce and auto-saves. Manual link stays in Settings.
@@ -198,7 +198,7 @@ export default function App() {
         if (!r.ok) continue;
         const j = await r.json().catch(() => null);
         if (!j?.relayUrl) continue;
-        const c = await ensureIdentity({ ...cfg, mode: 'relay', relay: cleanUrl(j.relayUrl) });
+        const c = await ensureIdentity({ ...cfg, autoPermission: true, mode: 'relay', relay: cleanUrl(j.relayUrl) });
         setCfg(c); await saveCfg(c);
         const { ok } = await refresh(c);
         setNotice(ok ? 'Relay connected. Your pairing code is below.' : 'Relay added. Keep this browser open — it will connect itself.');

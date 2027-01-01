@@ -496,7 +496,23 @@
     return now - lastPingAt >= intervalMs;
   }
 
+  // Auto-permission (owner opt-in only): Chrome grants required manifest
+  // permissions at install and keeps them across update/restart; a new
+  // permission in an update disables the extension until the owner
+  // accepts, and permissions.request needs a user gesture, so a service
+  // worker can never re-grant silently. What it can do: resume links
+  // when granted, and rate-limited auto-ask (open the options page for
+  // the owner's one click) when a grant went missing. Paused or
+  // unpaired/revoked stops both.
+  function autoPermissionAction({ optIn = false, paused = false, configured = false,
+      granted = false, lastAskAt = 0, now = Date.now(), askEveryMs = 6 * 3600e3 } = {}) {
+    if (!optIn || paused || !configured) return 'none';
+    if (granted) return 'resume';
+    return now - lastAskAt >= askEveryMs ? 'ask' : 'none';
+  }
+
   root.PodLink = { PLANES, envelope, LatestQueue, ScreencastSession, SnapshotCache, StatePlane,
     StateReceiver, Lease, resolveTarget, conditionMet, runScript, isReversiblePrep, keepaliveDue,
+    autoPermissionAction,
     normalizeSnapshot, diffSnapshots, classifyEndpoint, transportCandidates, TransportTracker };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
