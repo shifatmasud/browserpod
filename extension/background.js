@@ -7,6 +7,11 @@
 // screenshots, webRequest for the network log, MAIN-world content scripts for
 // console capture. Untrusted input events: isTrusted checks and browser-level
 // shortcuts (real ctrl+a, F5) do not fire there.
+// PodLink protocol core (video/state/control/presence planes). Chrome SW
+// loads it here; Firefox lists podlink.js before background.js in
+// manifest.firefox.json background.scripts.
+if(typeof importScripts==='function'&&!globalThis.PodLink)importScripts('podlink.js');
+const PL=globalThis.PodLink;
 const B=globalThis.browser||chrome;
 const hasCdp=typeof B.debugger?.attach==='function';
 const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
@@ -29,9 +34,34 @@ async function cdp(tabId,method,params={}){
     await B.debugger.sendCommand({tabId},'Log.enable'); }
   return B.debugger.sendCommand({tabId},method,params);
 }
+// PodLink session state: one lease (single driver) + cursor, per-tab state
+// planes (DOM/AX diff seq) and screencast sessions (ack + drop-old).
+const podLease=new PL.Lease({ttlMs:30000});
+const statePlanes=new Map(), screencasts=new Map();
+function screencastFor(tabId){
+  let s=screencasts.get(tabId);
+  if(!s){s=new PL.ScreencastSession({capacity:2,
+    ack:sessionId=>B.debugger.sendCommand({tabId},'Page.screencastFrameAck',{sessionId})});
+    screencasts.set(tabId,s);}
+  return s;
+}
+async function stopScreencast(tabId){
+  const s=screencasts.get(tabId); if(s)s.stop();
+  if(hasCdp&&attached.has(tabId))try{await cdp(tabId,'Page.stopScreencast');}catch{}
+  return s?s.summary():{running:false};
+}
+// Owner pause is a kill switch for realtime too: revoke lease, stop capture.
+B.storage.onChanged.addListener(async(ch,area)=>{
+  if(area==='local'&&ch.paused?.newValue){podLease.revoke('owner_pause');
+    for(const id of [...screencasts.keys()])await stopScreencast(id);}
+});
 if(hasCdp){
-  B.debugger.onDetach.addListener(src=>attached.delete(src.tabId));
-  B.debugger.onEvent.addListener(async(src,method,p)=>{await refreshCapture();
+  B.debugger.onDetach.addListener(src=>{attached.delete(src.tabId);screencasts.get(src.tabId)?.stop();});
+  B.debugger.onEvent.addListener(async(src,method,p)=>{
+    // Screencast ack first, before any await that could stall the stream:
+    // CDP sends no next frame until this one is acked.
+    if(method==='Page.screencastFrame'){await screencastFor(src.tabId).onFrame(p);return;}
+    await refreshCapture();
     if(!captureEnabled)return;
     if(method==='Runtime.consoleAPICalled')push(consoleLog,src.tabId,{type:p.type,text:(p.args||[]).map(a=>a.value??a.description??'').join(' ').slice(0,500),at:Date.now()});
     if(method==='Log.entryAdded')push(consoleLog,src.tabId,{type:p.entry.level,text:String(p.entry.text).slice(0,500),at:Date.now()});
@@ -76,7 +106,7 @@ if(hasCdp){
       if(entry){entry.status=-1;entry.error=String(d.error||'failed').slice(0,120);entry.at=Date.now();reqs.delete(d.requestId)}},filter);
   }
 }
-B.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);});
+B.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);statePlanes.delete(id);screencasts.delete(id);});
 const snapshotFn=()=>{ // runs in page; refs stable within page load
   const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
     .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).slice(0,300);
@@ -84,6 +114,7 @@ const snapshotFn=()=>{ // runs in page; refs stable within page load
     elements:els.map((e,i)=>{e.dataset.browserpodRef='e'+i;const r=e.getBoundingClientRect();
       return {ref:'e'+i,tag:e.tagName.toLowerCase(),role:e.getAttribute('role')||'',type:e.type||'',
         name:(e.getAttribute('aria-label')||e.innerText||(e.type==='password'?'':e.value)||e.placeholder||'').trim().slice(0,120),
+        disabled:!!e.disabled,focused:document.activeElement===e,checked:!!e.checked,
         x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})};
 };
 async function execIn(tabId,func,args=[],world){
@@ -165,6 +196,26 @@ async function waitForTabLoad(tabId,url){
     B.tabs.onUpdated.addListener(f);setTimeout(fin,15000);
     B.tabs.get(tabId).then(t=>{if(t.status==='complete'&&t.url===url)fin();}).catch(fin);});
   return B.tabs.get(tabId);
+}
+// PodLink state collection: DOM semantic tree + (Chrome) AX tree, one
+// node list for diffing. AX failure degrades to DOM-only, named in result.
+async function collectState(tabId){
+  const dom=await execIn(tabId,snapshotFn);
+  let ax=[],axError=null;
+  if(hasCdp){
+    try{await cdp(tabId,'Accessibility.enable');
+      const r=await cdp(tabId,'Accessibility.getFullAXTree',{depth:12});
+      ax=(r.nodes||[]).filter(n=>!n.ignored&&n.role?.value&&n.role.value!=='none')
+        .slice(0,300).map(n=>({key:'ax:'+n.nodeId,source:'ax',ref:null,tag:'',
+          role:n.role.value,type:'',name:String(n.name?.value||'').slice(0,120)}));
+    }catch(e){axError=String(e.message||e).slice(0,120);}
+  }
+  return {...dom,elements:[...(dom.elements||[]),...ax],axNodes:ax.length,axError};
+}
+function planeFor(tabId){
+  let p=statePlanes.get(tabId);
+  if(!p){p=new PL.StatePlane({maxDiffNodes:120});statePlanes.set(tabId,p);}
+  return p;
 }
 const tools={
   async browser_tabs(){return (await B.tabs.query({})).map(t=>({tabId:t.id,url:t.url,title:t.title,active:t.active}));},
@@ -251,6 +302,69 @@ const tools={
         func:s=>window.eval(s),args:[a.script||'']});
       return{result:r[0]?.result??null};}
     catch(e){throw new Error('evaluate_error: '+e.message);}},
+  // --- PodLink realtime (additive; legacy tools above unchanged) ---------
+  // State plane: snapshot once, then seq diffs. Pass sinceSeq from the last
+  // observe/run result to get a diff; omit/stale => resync snapshot.
+  async browser_observe(a){const t=await activeTab(a.tabId);
+    const state=await collectState(t.id);
+    const msg=planeFor(t.id).observe(state,a.sinceSeq??null);
+    return{tabId:t.id,axNodes:state.axNodes,axError:state.axError,
+      lease:podLease.summary(),...msg};},
+  // Control plane: one local script of semantic intents under the lease.
+  // Steps: tap/type/key/scroll/navigate/wait/assert/read with target
+  // {ref}|{name,role,tag,type}|{x,y fallback}. Divergence stops the script.
+  async browser_run(a){const t=await activeTab(a.tabId);
+    const owner=String(a.owner||'agent').slice(0,60);
+    const got=podLease.acquire(owner);
+    if(!got.ok)throw new Error('lease_held_by_other: '+got.owner);
+    const adapter={
+      snapshot:async()=>tools.browser_snapshot({tabId:t.id}),
+      click:async target=>tools.browser_click({tabId:t.id,ref:target.ref||undefined,x:target.x,y:target.y}),
+      type:async(target,text,submit)=>tools.browser_type({tabId:t.id,ref:target?.ref||undefined,text,submit}),
+      key:async key=>tools.browser_key({tabId:t.id,key}),
+      scroll:async(dy,target)=>tools.browser_scroll({tabId:t.id,dy,ref:target?.ref}),
+      navigate:async url=>tools.browser_navigate({tabId:t.id,url}),
+    };
+    try{
+      const out=await PL.runScript(a.steps,adapter,{lease:podLease,owner,pollMs:50,
+        beforeStep:async()=>{const c=await cfg();
+          if(c.paused){podLease.revoke('owner_pause');throw new Error('paused_by_owner');}},
+        onCursor:p=>{try{podLease.setCursor(owner,p);}catch{} showPointer(t.id,p);}});
+      const state=await collectState(t.id).catch(()=>null);
+      const observe=state?planeFor(t.id).observe(state,a.sinceSeq??null):null;
+      return{tabId:t.id,...out,observe,lease:podLease.summary()};
+    }finally{podLease.release(owner);}},
+  // Presence plane kill switch: revoke lease (halts a running script before
+  // its next input), stop screencast, hide cursor/overlay.
+  async browser_interrupt(a){const t=await activeTab(a.tabId).catch(()=>null);
+    const revoked=podLease.revoke(String(a.by||'agent_interrupt').slice(0,60));
+    let screencast=null;
+    if(t){screencast=await stopScreencast(t.id);await hideAgentOverlay(t.id);}
+    return{...revoked,tabId:t?.id??null,screencast,lease:podLease.summary()};},
+  // Video plane: CDP screencast, ack-immediate + bounded drop-old queue.
+  // action start|stop|frame|status. frame returns latest JPEG only —
+  // stale frames are dropped, never queued behind RPC.
+  async browser_screencast(a){const t=await activeTab(a.tabId);
+    const action=a.action||'status';
+    if(action==='start'){
+      if(!hasCdp)throw new Error('screencast_requires_cdp: Firefox has no debugger API; use browser_screenshot');
+      const s=screencastFor(t.id);s.start();
+      try{await cdp(t.id,'Page.startScreencast',{format:'jpeg',
+        quality:Math.min(90,Math.max(10,a.quality??60)),
+        maxWidth:Math.min(1920,Math.max(320,a.maxWidth??1280)),
+        maxHeight:Math.min(1920,Math.max(320,a.maxHeight??800)),
+        everyNthFrame:Math.max(1,a.everyNthFrame??1)});}
+      catch(e){s.stop();throw e;}
+      return{tabId:t.id,...s.summary()};}
+    if(action==='stop')return{tabId:t.id,...await stopScreencast(t.id)};
+    const s=screencasts.get(t.id);
+    if(action==='frame'){
+      const f=s?.latest();
+      if(!f)return{tabId:t.id,frame:null,...(s?s.summary():{running:false,seq:0,dropped:0})};
+      return{tabId:t.id,frameSeq:f.seq,metadata:f.metadata,
+        dropped:s.summary().dropped,__image:f.data,__mime:'image/jpeg'};}
+    if(action==='status')return{tabId:t.id,...(s?s.summary():{running:false,seq:0,queued:0,frames:0,dropped:0,ackErrors:0})};
+    throw new Error('unknown screencast action '+action);},
 };
 // --- relay transport (default) + optional companion poll ------------------
 // Identity: room + deviceSecret generated once here, stored in extension
@@ -275,7 +389,7 @@ async function runTool(cmd){
   }
   if(c.control) try{await B.action?.setBadgeText({text:'●'});}catch{}
 
-  if(c.control && !['browser_screenshot','browser_status','browser_tabs'].includes(cmd.tool)){const t=await activeTab(cmd.args?.tabId).catch(()=>null);if(t)await showAgentOverlay(t.id,null);}
+  if(c.control && !['browser_screenshot','browser_status','browser_tabs','browser_observe','browser_interrupt','browser_screencast'].includes(cmd.tool)){const t=await activeTab(cmd.args?.tabId).catch(()=>null);if(t)await showAgentOverlay(t.id,null);}
   if(c.keepAwake) try{B.power?.requestKeepAwake('display');}catch{}
   let outcome='ok';
   try{ return await tools[cmd.tool](cmd.args||{}); }

@@ -102,13 +102,17 @@ stdio/Docker (Glama): `npm run stdio` or the included Dockerfile starts
 the companion on loopback and speaks newline JSON-RPC; tools/list works,
 browser_* calls return extension_offline until a real extension pairs.
 
-## Tools (18)
+## Tools (22)
 
 Read (`browser:read`): `browser_status` `browser_tabs` `browser_snapshot` (interactive
 elements with refs, Playwright-MCP style) `browser_screenshot` `browser_console`
 `browser_network` `browser_downloads` `browser_wait`
 Control (`browser:control`, includes read): `browser_navigate` `browser_tab_new/close/focus`
 `browser_click` (ref or x/y) `browser_type` `browser_key` `browser_scroll`
+PodLink realtime ([docs/PODLINK.md](docs/PODLINK.md)): `browser_observe` (DOM/AX
+snapshot + seq diffs, read) `browser_run` (local semantic-intent script under
+lease) `browser_screencast` (CDP frames, ack + drop-old) `browser_interrupt`
+(revoke lease, halt script, stop capture)
 Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 `browser_cookies` (`browser:cookies`).
 

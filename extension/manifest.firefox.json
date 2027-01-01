@@ -21,6 +21,7 @@
   "background": {
     "service_worker": "background.js",
     "scripts": [
+      "podlink.js",
       "background.js"
     ]
   },

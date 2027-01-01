@@ -1,7 +1,7 @@
 // Opt-in Sentry, off unless BROWSERPOD_SENTRY_DSN (or SENTRY_DSN) is set.
 // Scrubbed by construction: only error class, allowlisted tool tag, version.
 // Never message, stack, URL, page text, typed text, cookies, or tokens.
-const TOOLS=new Set(['browser_status','browser_tabs','browser_snapshot','browser_screenshot','browser_console','browser_network','browser_downloads','browser_cookies','browser_navigate','browser_tab_new','browser_tab_close','browser_tab_focus','browser_click','browser_type','browser_key','browser_scroll','browser_wait','browser_evaluate','handler','relay']);
+const TOOLS=new Set(['browser_status','browser_tabs','browser_snapshot','browser_screenshot','browser_console','browser_network','browser_downloads','browser_cookies','browser_navigate','browser_tab_new','browser_tab_close','browser_tab_focus','browser_click','browser_type','browser_key','browser_scroll','browser_wait','browser_evaluate','browser_observe','browser_run','browser_interrupt','browser_screencast','handler','relay']);
 const EXPECTED=/^(extension_offline|extension_timeout|paused|scope_required|device_auth|bad_pairing_code|device_already_claimed)/;
 export function sentryDsn(env={}){const d=env.BROWSERPOD_SENTRY_DSN||env.SENTRY_DSN||'';
   try{const u=new URL(d);return u.protocol==='https:'&&u.username?d:''}catch{return ''}}

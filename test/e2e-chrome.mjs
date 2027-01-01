@@ -168,7 +168,7 @@ const init = await rpc('initialize', { protocolVersion: '2025-06-18' });
 check('MCP initialize', init.body?.result?.serverInfo?.name === 'browserpod', JSON.stringify(init.body?.result?.serverInfo));
 const list = await rpc('tools/list');
 const names = (list.body?.result?.tools || []).map(t => t.name);
-check('tools/list scoped (evaluate+cookies hidden)', names.length === 16 && !names.includes('browser_evaluate') && !names.includes('browser_cookies'), names.join(','));
+check('tools/list scoped (evaluate+cookies hidden)', names.length === 20 && !names.includes('browser_evaluate') && !names.includes('browser_cookies'), names.join(','));
 
 let r = await tool('browser_status');
 check('browser_status extensionOnline', r.out?.extensionOnline === true, JSON.stringify(r.out?.clients));
@@ -208,6 +208,37 @@ check('browser_console captures page logs', JSON.stringify(r.out).includes('go-c
 r = await tool('browser_network', { tabId });
 check('browser_network captures /api/ping 200', (r.out?.requests || []).some(x => x.url.includes('/api/ping') && x.status === 200),
   JSON.stringify(r.out?.requests).slice(0, 200));
+// PodLink realtime: observe snapshot->diff, local script, screencast, interrupt.
+r = await tool('browser_observe', { tabId });
+check('browser_observe snapshot+seq+AX', r.out?.type === 'snapshot' && r.out?.seq >= 1 && r.out?.axNodes > 0,
+  JSON.stringify({type:r.out?.type,seq:r.out?.seq,ax:r.out?.axNodes,els:r.out?.elements?.length}));
+const seq1 = r.out?.seq;
+r = await tool('browser_observe', { tabId, sinceSeq: seq1 });
+check('browser_observe diff on matching sinceSeq', r.out?.type === 'diff' && r.out?.baseSeq === seq1 && r.out?.seq === seq1 + 1,
+  JSON.stringify({type:r.out?.type,seq:r.out?.seq,base:r.out?.baseSeq}));
+r = await tool('browser_run', { tabId, sinceSeq: r.out?.seq, steps: [
+  { intent: 'tap', target: { name: 'Go button' } },
+  { intent: 'wait', text: 'clicked:true', timeoutMs: 5000 },
+  { intent: 'assert', text: 'clicked:true' },
+  { intent: 'read' },
+]});
+check('browser_run local script ok + observe diff', r.out?.ok === true && r.out?.results?.length === 4 && !!r.out?.observe,
+  JSON.stringify(r.out).slice(0, 300));
+r = await tool('browser_run', { tabId, steps: [{ intent: 'tap', target: { name: 'no-such-thing-xyz' } }] });
+check('browser_run divergence stops, named', r.out?.ok === false && /not_found/.test(r.out?.error || ''),
+  JSON.stringify(r.out).slice(0, 200));
+r = await tool('browser_screencast', { tabId, action: 'start', quality: 50 });
+check('browser_screencast start running', r.out?.running === true, JSON.stringify(r.out));
+await tool('browser_click', { tabId, ref: button.ref }); // repaint => frame
+await new Promise(res => setTimeout(res, 800));
+r = await tool('browser_screencast', { tabId, action: 'frame' });
+check('browser_screencast latest frame or honest null', r.out?.frame === null || !!r.image,
+  JSON.stringify({frameSeq:r.out?.frameSeq,dropped:r.out?.dropped,img:!!r.image}));
+r = await tool('browser_screencast', { tabId, action: 'stop' });
+check('browser_screencast stop', r.out?.running === false, JSON.stringify(r.out));
+r = await tool('browser_interrupt', { tabId });
+check('browser_interrupt revokes lease', r.out?.lease?.owner === null, JSON.stringify(r.out));
+
 r = await tool('browser_evaluate', { tabId, script: '1+1' });
 check('browser_evaluate gated scope_required', !!r.error && String(r.error.message).includes('scope_required'), JSON.stringify(r.error));
 

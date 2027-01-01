@@ -13,6 +13,8 @@ export const TOOLS=[
  ['browser_tab_focus','browser:control'],['browser_click','browser:control'],['browser_type','browser:control'],
  ['browser_key','browser:control'],['browser_scroll','browser:control'],
  ['browser_cookies','browser:cookies'],['browser_evaluate','browser:evaluate'],
+ ['browser_observe','browser:read'],['browser_run','browser:control'],
+ ['browser_interrupt','browser:control'],['browser_screencast','browser:control'],
 ].map(([name,scope])=>({name,scope,inputSchema:{type:'object',properties:{},additionalProperties:true}}));
 const FULL=['browser:read','browser:control']; // default read+write like DroidPod; evaluate/cookies stay gated extras
 const SCOPES=['browser:read','browser:control','browser:evaluate','browser:cookies'];
@@ -90,8 +92,8 @@ export class RelayCore{
         s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'ok',
           ...(name==='browser_type'?{textLength:(args.text||'').length}:{})},...s.activity].slice(0,200);
         await this.save(s);
-        const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:'image/png'},
-          {type:'text',text:JSON.stringify({...out,__image:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
+        const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:out.__mime||'image/png'},
+          {type:'text',text:JSON.stringify({...out,__image:undefined,__mime:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
         return reply({content,isError:false});
       }catch(e){this.sentry.capture(e,{tool:name});s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'error'},...s.activity].slice(0,200);
         await this.save(s);

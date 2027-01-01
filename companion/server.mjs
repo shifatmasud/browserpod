@@ -6,7 +6,7 @@ import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node
 import { fileURLToPath } from 'node:url';
 import {createSentry,sentryDsn} from '../shared/sentry.mjs';
 
-const _tab={type:'number'}; const _url={type:'string',format:'uri'}; const _ref={type:'string'}; export const TOOL_SCHEMAS={  browser_status:{type:'object',properties:{},additionalProperties:true},  browser_tabs:{type:'object',properties:{},additionalProperties:true},  browser_snapshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_screenshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_console:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_network:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_downloads:{type:'object',properties:{},additionalProperties:true},  browser_cookies:{type:'object',properties:{url:_url},required:['url'],additionalProperties:true},  browser_navigate:{type:'object',properties:{tabId:_tab,url:_url},required:['url'],additionalProperties:true},  browser_tab_new:{type:'object',properties:{url:_url},additionalProperties:true},  browser_tab_close:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_tab_focus:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_click:{type:'object',properties:{tabId:_tab,ref:_ref,x:{type:'number'},y:{type:'number'}},additionalProperties:true},  browser_type:{type:'object',properties:{tabId:_tab,ref:_ref,text:{type:'string'},submit:{type:'boolean'}},required:['text'],additionalProperties:true},  browser_key:{type:'object',properties:{tabId:_tab,key:{type:'string'}},required:['key'],additionalProperties:true},  browser_scroll:{type:'object',properties:{tabId:_tab,ref:_ref,dy:{type:'number'}},additionalProperties:true},  browser_wait:{type:'object',properties:{tabId:_tab,ms:{type:'number'},text:{type:'string'}},additionalProperties:true},  browser_evaluate:{type:'object',properties:{tabId:_tab,script:{type:'string'}},required:['script'],additionalProperties:true}, }; export const TOOLS = [
+const _tab={type:'number'}; const _url={type:'string',format:'uri'}; const _ref={type:'string'}; export const TOOL_SCHEMAS={  browser_status:{type:'object',properties:{},additionalProperties:true},  browser_tabs:{type:'object',properties:{},additionalProperties:true},  browser_snapshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_screenshot:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_console:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_network:{type:'object',properties:{tabId:_tab},additionalProperties:true},  browser_downloads:{type:'object',properties:{},additionalProperties:true},  browser_cookies:{type:'object',properties:{url:_url},required:['url'],additionalProperties:true},  browser_navigate:{type:'object',properties:{tabId:_tab,url:_url},required:['url'],additionalProperties:true},  browser_tab_new:{type:'object',properties:{url:_url},additionalProperties:true},  browser_tab_close:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_tab_focus:{type:'object',properties:{tabId:_tab},required:['tabId'],additionalProperties:true},  browser_click:{type:'object',properties:{tabId:_tab,ref:_ref,x:{type:'number'},y:{type:'number'}},additionalProperties:true},  browser_type:{type:'object',properties:{tabId:_tab,ref:_ref,text:{type:'string'},submit:{type:'boolean'}},required:['text'],additionalProperties:true},  browser_key:{type:'object',properties:{tabId:_tab,key:{type:'string'}},required:['key'],additionalProperties:true},  browser_scroll:{type:'object',properties:{tabId:_tab,ref:_ref,dy:{type:'number'}},additionalProperties:true},  browser_wait:{type:'object',properties:{tabId:_tab,ms:{type:'number'},text:{type:'string'}},additionalProperties:true},  browser_evaluate:{type:'object',properties:{tabId:_tab,script:{type:'string'}},required:['script'],additionalProperties:true}, browser_observe:{type:'object',properties:{tabId:_tab,sinceSeq:{type:'number'}},additionalProperties:true}, browser_run:{type:'object',properties:{tabId:_tab,steps:{type:'array'},sinceSeq:{type:'number'},owner:{type:'string'}},required:['steps'],additionalProperties:true}, browser_interrupt:{type:'object',properties:{tabId:_tab},additionalProperties:true}, browser_screencast:{type:'object',properties:{tabId:_tab,action:{type:'string',enum:['start','stop','frame','status']},quality:{type:'number'}},additionalProperties:true}, }; export const TOOLS = [
  ['browser_status','browser:read','Extension connected?, paused?, tab count, recent activity (typed text never recorded)'],
  ['browser_tabs','browser:read','List tabs {tabId,url,title,active}'],
  ['browser_snapshot','browser:read','Accessibility/DOM snapshot of interactive elements with refs (Playwright-MCP style)'],
@@ -25,6 +25,10 @@ const _tab={type:'number'}; const _url={type:'string',format:'uri'}; const _ref=
  ['browser_scroll','browser:control','Scroll by dy or to ref'],
  ['browser_wait','browser:read','Wait ms or until text appears'],
  ['browser_evaluate','browser:evaluate','Run JS in page main world. Gated scope, off unless paired with it.'],
+ ['browser_observe','browser:read','PodLink state plane: DOM/AX snapshot once, then seq diffs (pass sinceSeq); stale seq resyncs'],
+ ['browser_run','browser:control','PodLink control plane: local script of semantic intents (tap/type/key/scroll/navigate/wait/assert/read) under lease, one result'],
+ ['browser_interrupt','browser:control','PodLink presence: revoke lease, halt running script, stop screencast, hide cursor'],
+ ['browser_screencast','browser:control','PodLink video plane: CDP screencast start/stop/frame/status, ack-immediate drop-old latest JPEG'],
 ].map(([name,scope,description])=>({name,scope,description,
   inputSchema:TOOL_SCHEMAS[name],
   annotations:{readOnlyHint:scope==='browser:read',destructiveHint:scope!=='browser:read',openWorldHint:true}}));
@@ -81,15 +85,15 @@ export function createServer(opts={}){
       const ok=client.scopes.includes(tool.scope)||(tool.scope==='browser:read'&&client.scopes.includes('browser:control'));
       if(!ok)return err(-32001,`scope_required: ${tool.scope}`);
       if(s.paused)return err(-32002,'paused: owner kill switch is on');
-      const extra=name==='browser_type'?{textLength:(args.text||'').length}:{};
+      const extra=name==='browser_type'?{textLength:(args.text||'').length}:name==='browser_run'?{steps:Array.isArray(args.steps)?args.steps.length:0}:{};
       try{
         let out;
         if(name==='browser_status')out={extensionOnline:Date.now()-extOnline<35000,paused:s.paused,
           clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,5)};
         else out=await dispatch(name,args);
         log(name,tool.scope,'ok',extra);
-        const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:'image/png'},
-          {type:'text',text:JSON.stringify({...out,__image:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
+        const content=out&&out.__image?[{type:'image',data:out.__image,mimeType:out.__mime||'image/png'},
+          {type:'text',text:JSON.stringify({...out,__image:undefined,__mime:undefined})}]:[{type:'text',text:JSON.stringify(out)}];
         return reply({content,isError:false});
       }catch(e){log(name,tool.scope,'error',extra);return reply({content:[{type:'text',text:String(e.message||e)}],isError:true});}
     }
