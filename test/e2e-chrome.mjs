@@ -210,7 +210,8 @@ check('browser_network captures /api/ping 200', (r.out?.requests || []).some(x =
   JSON.stringify(r.out?.requests).slice(0, 200));
 // PodLink realtime: observe snapshot->diff, local script, screencast, interrupt.
 r = await tool('browser_observe', { tabId });
-check('browser_observe snapshot+seq+AX', r.out?.type === 'snapshot' && r.out?.seq >= 1 && r.out?.axNodes > 0,
+const domBackend = evidenceName === 'e2e-dom'; // no debugger permission: DOM-only, no AX/screencast
+check('browser_observe snapshot+seq+AX', r.out?.type === 'snapshot' && r.out?.seq >= 1 && (domBackend ? r.out?.axNodes === 0 : r.out?.axNodes > 0),
   JSON.stringify({type:r.out?.type,seq:r.out?.seq,ax:r.out?.axNodes,els:r.out?.elements?.length}));
 const seq1 = r.out?.seq;
 r = await tool('browser_observe', { tabId, sinceSeq: seq1 });
@@ -228,7 +229,7 @@ r = await tool('browser_run', { tabId, steps: [{ intent: 'tap', target: { name: 
 check('browser_run divergence stops, named', r.out?.ok === false && /not_found/.test(r.out?.error || ''),
   JSON.stringify(r.out).slice(0, 200));
 r = await tool('browser_screencast', { tabId, action: 'start', quality: 50 });
-check('browser_screencast start running', r.out?.running === true, JSON.stringify(r.out));
+check('browser_screencast start running', domBackend ? /screencast_requires_cdp/.test(JSON.stringify(r.out) + JSON.stringify(r.error || '')) : r.out?.running === true, JSON.stringify(r.out));
 await tool('browser_click', { tabId, ref: button.ref }); // repaint => frame
 await new Promise(res => setTimeout(res, 800));
 r = await tool('browser_screencast', { tabId, action: 'frame' });
