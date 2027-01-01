@@ -61,7 +61,7 @@ export function createServer(opts={}){
   // Direct persistent link (extension -> companion WebSocket). Preferred
   // over long-poll whenever online; keepalive ping/pong carries RTT.
   let directSend=null; const direct={online:false,rttMs:null,lastSeenAt:null,since:null};
-  const transportStatus=()=>({path:direct.online?'direct':(Date.now()-extOnline<35000?'poll':null),
+  const transportStatus=()=>({mode:'companion_direct',port_rule:'Companion mode: direct persistent link preferred, poll fallback. No relay route here; use transport.path exactly, never invent a port.',path:direct.online?'direct':(Date.now()-extOnline<35000?'poll':null),
     preferred:direct.online?'direct':(Date.now()-extOnline<35000?'poll':null),
     direct:{...direct},relay:null});
   const deliver=cmd=>{
@@ -85,7 +85,7 @@ export function createServer(opts={}){
     const err=(code,message)=>({jsonrpc:'2.0',id:msg.id,error:{code,message}});
     if(msg.id===undefined)return null; // notifications get 202, no response body
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.7'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.7'},instructions:'Current network mode: Companion direct. Direct persistent link preferred, poll fallback; no relay route here. Check browser_status.transport.mode and transport.path; never invent a port.'});
     if(msg.method==='ping')return reply({});
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(t=>client.scopes.includes(t.scope)||
       (t.scope==='browser:read'&&client.scopes.includes('browser:control'))).map(({scope,...t})=>t)});

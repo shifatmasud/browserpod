@@ -69,7 +69,7 @@ export class RelayCore{
     this.transport={...this.transport,online:true,since:this.now(),lastSeenAt:this.now()};
     return()=>{if(this.ext===send){this.ext=null;
       this.transport={...this.transport,online:false,since:null};}};}
-  transportStatus(){return{...this.transport,online:!!this.ext};}
+  transportStatus(){return{mode:'cloud_relay',port_rule:'Cloud relay mode: relay route only here. Direct companion is a different endpoint; use transport.path exactly, never invent a port.',...this.transport,online:!!this.ext};}
   onExtensionMessage(msg){
     // Keepalive: extension pings every ~20s with its last measured RTT;
     // pong echoes seq/t so it can measure the next one. Never a command.
@@ -92,7 +92,7 @@ export class RelayCore{
     if(!client)return err(-32000,'unauthorized: pair first');
     if(msg.id===undefined)return null;
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.7'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.7'},instructions:'Current network mode: Cloud relay. Relay route only here; direct companion is a different endpoint. Check browser_status.transport.mode and transport.path; never invent a port.'});
     if(msg.method==='ping')return reply({});
     const allowed=t=>client.scopes.includes(t.scope)||(t.scope==='browser:read'&&client.scopes.includes('browser:control'));
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(allowed).map(({scope,...t})=>t)});

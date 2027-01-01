@@ -177,6 +177,7 @@ test('direct persistent WS: auth, keepalive pong, dispatch preferred over poll, 
   assert.match(call.result.content[0].text,/direct/);
   const status=JSON.parse((await rpc('browser_status')).result.content[0].text);
   assert.equal(status.transport.path,'direct');
+  assert.equal(status.transport.mode,'companion_direct');
   assert.equal(status.transport.direct.online,true);
   assert.equal(status.transport.direct.rttMs,5);
   assert.equal(status.extensionOnline,true);

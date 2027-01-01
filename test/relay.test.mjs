@@ -156,6 +156,7 @@ test('relay keepalive: ping answered with pong, transport direct|relay + RTT in 
   assert.equal(sent[0].type,'__bp_pong'); assert.equal(sent[0].seq,7); assert.equal(sent[0].t,1000);
   const st=await core.status('dev-secret');
   assert.equal(st.transport.path,'relay');
+  assert.equal(st.transport.mode,'cloud_relay');
   assert.equal(st.transport.online,true);
   assert.equal(st.transport.rttMs,42);
   const out=await core.mcp({jsonrpc:'2.0',id:9,method:'tools/call',
