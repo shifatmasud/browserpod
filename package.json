@@ -1,6 +1,6 @@
 {
   "name": "browserpod",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "license": "MIT",
   "description": "Extension + your own Cloudflare Worker relay by default (local companion optional): paired AI agents control your real browser over MCP",
@@ -17,7 +17,8 @@
     "design-lint": "node scripts/design-lint.mjs",
     "design-lint:test": "node scripts/design-lint.test.mjs",
     "deploy:relay": "npx wrangler deploy",
-    "deploy:entry": "npx wrangler deploy -c entry/wrangler.toml"
+    "deploy:entry": "npx wrangler deploy -c entry/wrangler.toml",
+    "bench:podlink": "node scripts/bench-podlink.mjs"
   },
   "engines": {
     "node": ">=18"

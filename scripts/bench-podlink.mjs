@@ -1,0 +1,111 @@
+// BrowserPod PodLink local bench: pure compute + simulated 10-step flow.
+// Adapter delays are explicit assumptions (local CDP/scripting/storage RTT),
+// counted from the serial awaits in extension/background.js + podlink.js.
+await import('../extension/podlink.js');
+const P = globalThis.PodLink;
+const now = () => performance.now();
+function bench(name, n, fn) {
+  fn(); // warm
+  const t0 = now(); for (let i = 0; i < n; i++) fn();
+  const ms = (now() - t0) / n;
+  console.log(`${name}: ${ms.toFixed(4)} ms/op (${n} iters)`);
+  return ms;
+}
+const els = n => Array.from({ length: n }, (_, i) => ({
+  ref: 'e' + i, tag: i % 3 ? 'button' : 'input', role: '', type: i % 3 ? '' : 'text',
+  name: 'Item ' + i, x: 100 + i, y: 50 + i, disabled: false, focused: false, checked: false }));
+const snapA = { url: 'https://x.test/', title: 'X', text: 'hello '.repeat(100), elements: els(300) };
+const elsB = els(300); elsB[5] = { ...elsB[5], name: 'Item 5 changed', x: 999 };
+elsB.push({ ref: 'e300', tag: 'button', role: '', type: '', name: 'New', x: 1, y: 2 });
+const snapB = { ...snapA, text: snapA.text + ' results', elements: elsB };
+
+bench('diff 300 nodes (1 rename+1 add)', 2000, () => {
+  const plane = new P.StatePlane({}); plane.emit(snapA); plane.emit(snapB);
+});
+{ const plane = new P.StatePlane({}); const m1 = plane.emit(snapA); const m2 = plane.emit(snapB);
+  console.log(`snapshot JSON: ${JSON.stringify(m1).length} B, diff JSON: ${JSON.stringify(m2).length} B`); }
+bench('normalize+diff via observe 300 nodes', 2000, () => {
+  const plane = new P.StatePlane({}); const m = plane.observe(snapA, null); plane.observe(snapB, m.seq);
+});
+
+// Screencast: frame availability latency when ack RTT = A ms.
+for (const ackMs of [0, 2, 10]) {
+  const s = new P.ScreencastSession({ ack: () => new Promise(r => setTimeout(r, ackMs)) });
+  s.start();
+  const t0 = now(); const p = s.onFrame({ data: 'x'.repeat(40000), sessionId: 1 });
+  const visibleAt = s.latest() ? 0 : null;
+  await p;
+  console.log(`screencast onFrame ack=${ackMs}ms: latest visible ${visibleAt === 0 ? 'immediately (0ms)' : 'only after ack'}, onFrame resolved ${(now() - t0).toFixed(2)} ms`);
+}
+
+// runScript pure overhead, zero-cost adapter, 10 steps.
+const steps10 = [
+  { intent: 'tap', target: { name: 'Item 1' } },
+  { intent: 'type', target: { name: 'Item 3' }, text: 'query' },
+  { intent: 'key', key: 'Enter' },
+  { intent: 'wait', text: 'results', timeoutMs: 5000 },
+  { intent: 'tap', target: { name: 'Item 7' } },
+  { intent: 'scroll', dy: 600 },
+  { intent: 'tap', target: { name: 'Item 10' } },
+  { intent: 'type', target: { name: 'Item 12' }, text: 'more', submit: true },
+  { intent: 'wait', text: 'results', timeoutMs: 5000 },
+  { intent: 'read' },
+];
+const zeroAdapter = {
+  snapshot: async () => snapB, click: async () => {}, type: async () => {},
+  key: async () => {}, scroll: async () => {}, navigate: async () => {},
+};
+{ const t0 = now(); const N = 200;
+  for (let i = 0; i < N; i++) await P.runScript(steps10, zeroAdapter, {});
+  console.log(`runScript 10-step pure overhead (zero-cost adapter): ${((now() - t0) / N).toFixed(3)} ms/flow`); }
+
+// Simulated flow: count serial round-trips per step from background.js.
+// Costs (ms): scripting execIn, CDP command, storage cfg read, tabs query.
+function simulate(costs, patched) {
+  const { exec, cdp, storage, tabs } = costs;
+  let total = 0; const rows = [];
+  const add = (label, ms) => { total += ms; rows.push([label, ms]); };
+  // runTool preamble: cfg + guard activeTab + badge + overlay (not for run? overlay shown, run not excluded)
+  add('runTool preamble cfg+guard+badge+overlay', storage + tabs + (patched ? 0 : exec + 1));
+  let snapClean = false; // SnapshotCache: wait/read snapshot reused until input
+  for (const s of steps10) {
+    let ms = patched ? 0 : storage; // beforeStep cfg() per step
+    const snapCost = patched && snapClean ? 0 : exec;
+    if (s.intent === 'tap') {
+      ms += snapCost;                   // adapter.snapshot (DOM, maybe cached)
+      ms += exec;                       // refCenter execIn
+      ms += patched ? 0 : exec;         // showPointer awaited
+      ms += patched ? cdp : 3 * cdp;    // mouseMoved/Pressed/Released serial vs pipelined
+    } else if (s.intent === 'type') {
+      ms += snapCost;                   // snapshot
+      ms += exec;                       // refCenter
+      ms += patched ? cdp : 2 * cdp;    // press/release
+      ms += cdp;                        // Input.insertText
+      if (s.submit) ms += patched ? cdp : 2 * cdp; // key down/up
+    } else if (s.intent === 'key') {
+      ms += patched ? cdp : 2 * cdp;
+    } else if (s.intent === 'wait') {
+      ms += snapCost + 25;              // 1 snapshot hit + avg poll quantization 50/2 (condition lands mid-poll)
+    } else if (s.intent === 'scroll') {
+      ms += (patched ? 0 : exec) + cdp; // showPointer + wheel
+    } else if (s.intent === 'read') {
+      ms += snapCost;
+    }
+    snapClean = s.intent === 'wait' || s.intent === 'read';
+    add(s.intent, ms);
+  }
+  // final collectState: DOM exec + Accessibility.enable + getFullAXTree
+  add('final collectState DOM+AX', patched ? Math.max(exec, 2 * cdp) : exec + 2 * cdp);
+  return { total, rows };
+}
+for (const [label, costs] of [
+  ['fast local (exec=3,cdp=1,storage=1,tabs=1)', { exec: 3, cdp: 1, storage: 1, tabs: 1 }],
+  ['typical (exec=8,cdp=3,storage=2,tabs=2)', { exec: 8, cdp: 3, storage: 2, tabs: 2 }],
+  ['slow/heavy page (exec=25,cdp=8,storage=5,tabs=5)', { exec: 25, cdp: 8, storage: 5, tabs: 5 }],
+]) {
+  const cur = simulate(costs, false), pat = simulate(costs, true);
+  console.log(`\n10-step simulated flow ${label}: current ${cur.total.toFixed(0)} ms -> patched ${pat.total.toFixed(0)} ms (save ${(cur.total - pat.total).toFixed(0)} ms, ${((1 - pat.total / cur.total) * 100).toFixed(0)}%)`);
+  console.log('  current rows:', cur.rows.map(([l, m]) => `${l}=${m}`).join(' '));
+}
+console.log('\nMuse browser comparison: 10 steps = 10 model turns (screenshot+decide+act each).');
+for (const turnS of [3, 8, 15]) console.log(`  model turn ${turnS}s/step -> ${turnS * 10}s/flow vs PodLink 1 turn + local script above`);

@@ -27,6 +27,21 @@ in `test/podlink.test.mjs`).
 // browser_observe {sinceSeq:2}            -> next diff only
 ```
 
+## Latency (measured 2027-01-01, `npm run bench:podlink`)
+
+Pure pod-side compute is noise: 300-node diff ~0.6ms, 10-step script
+runner overhead ~0.05ms, diff payload 917B vs 50KB snapshot. The real
+pauses were serial round-trips, now pipelined: DOM+AX collect in
+parallel (AX enabled once per tab), CDP mouse/key dispatched in order
+without per-event awaits, presence overlay/badge never block input,
+the per-step pause gate is an in-memory flag (no storage read per
+step), screencast frames are queued before the ack round-trip, and a
+wait/read snapshot is reused by the next step until an input dirties
+it (40ms cap; 50ms wait polls always read fresh). Simulated 10-step
+flow: 293ms -> 180ms at typical local costs (exec 8ms/CDP 3ms),
+762ms -> 440ms on a heavy page. One model turn covers the flow;
+step-by-step driving pays a model turn per step instead.
+
 ## Limits, named
 
 - Frames are latest-JPEG over the existing MCP RPC, not a WebRTC track

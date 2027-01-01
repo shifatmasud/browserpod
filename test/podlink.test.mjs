@@ -173,3 +173,26 @@ test('envelope: planes validated, presence latest-wins', () => {
   q.push('old'); q.push('new');
   assert.equal(q.latest(), 'new'); assert.equal(q.stats.dropped, 1);
 });
+
+test('screencast: frame visible before ack resolves (zero ack latency)', async () => {
+  let releaseAck;
+  const s = new P.ScreencastSession({ ack: () => new Promise(r => { releaseAck = r; }) });
+  s.start();
+  const p = s.onFrame({ data: 'f1', sessionId: 1 });
+  assert.equal(s.latest()?.data, 'f1', 'queued before ack round-trip completes');
+  releaseAck();
+  assert.equal((await p).data, 'f1');
+});
+
+test('snapshot cache: reuse until input dirties or age expires', async () => {
+  let t = 1000, fetches = 0;
+  const cache = new P.SnapshotCache({ maxAgeMs: 40, now: () => t });
+  const fetch = async () => ({ n: ++fetches });
+  assert.equal((await cache.get(fetch)).n, 1);
+  t += 30;
+  assert.equal((await cache.get(fetch)).n, 1, 'back-to-back step reuses');
+  cache.invalidate();
+  assert.equal((await cache.get(fetch)).n, 2, 'input dirties the cache');
+  t += 50; // wider than a 50ms wait poll spacing vs 40ms cap: polls read fresh
+  assert.equal((await cache.get(fetch)).n, 3, 'aged snapshot refetched');
+});

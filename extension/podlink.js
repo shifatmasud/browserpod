@@ -27,9 +27,10 @@
   }
 
   // CDP Page.startScreencast: frames are pushed on repaint and the stream
-  // stalls until each frame is acked (Page.screencastFrameAck). Ack first,
-  // unconditionally — even for frames we drop or that arrive after stop —
-  // then queue bounded drop-old for the viewer. Ack errors never throw.
+  // stalls until each frame is acked (Page.screencastFrameAck). Queue
+  // bounded drop-old first so the frame is visible with zero ack latency,
+  // ack in the same tick unconditionally — even for frames we drop or
+  // that arrive after stop. Ack errors never throw.
   class ScreencastSession {
     constructor({ capacity = 2, ack } = {}) {
       this.queue = new LatestQueue(capacity);
@@ -42,14 +43,20 @@
     get dropped() { return this.queue.stats.dropped; }
     async onFrame(frame) {
       const seq = ++this.seq;
+      // Queue first, ack in the same tick: the frame is visible to the
+      // viewer immediately instead of after the ack round-trip, and the
+      // ack still fires unconditionally so CDP never stalls. onFrame
+      // still resolves only after the ack settles (errors counted).
+      let queued = null;
+      if (this.running) {
+        this.stats.frames++;
+        queued = this.queue.push({
+          seq, data: frame.data, sessionId: frame.sessionId,
+          metadata: frame.metadata || null, at: Date.now(),
+        });
+        this.stats.dropped = this.queue.stats.dropped;
+      }
       try { await this.ack(frame.sessionId); } catch { this.stats.ackErrors++; }
-      if (!this.running) return null;
-      this.stats.frames++;
-      const queued = this.queue.push({
-        seq, data: frame.data, sessionId: frame.sessionId,
-        metadata: frame.metadata || null, at: Date.now(),
-      });
-      this.stats.dropped = this.queue.stats.dropped;
       return queued;
     }
     latest() { return this.queue.latest(); }
@@ -219,6 +226,24 @@
       return { owner: cur?.owner || null, expiresAt: cur?.expiresAt || null, cursor: this.cursor }; }
   }
 
+  // Speculative snapshot reuse inside one local script: a snapshot taken
+  // for a wait/read stays valid for the next step's target resolution
+  // until an input lands (input dirties it) or it ages past maxAgeMs.
+  // Wait polls are spaced wider than maxAgeMs, so polling always reads
+  // fresh; only back-to-back steps reuse. Saves one full DOM snapshot
+  // per wait/read -> tap/type/read chain.
+  class SnapshotCache {
+    constructor({ maxAgeMs = 40, now = () => Date.now() } = {}) {
+      this.maxAgeMs = maxAgeMs; this.now = now; this.snap = null; this.at = 0; this.dirty = true;
+    }
+    async get(fetch) {
+      if (!this.dirty && this.snap && this.now() - this.at <= this.maxAgeMs) return this.snap;
+      this.snap = await fetch(); this.at = this.now(); this.dirty = false;
+      return this.snap;
+    }
+    invalidate() { this.dirty = true; }
+  }
+
   // --- Control plane: semantic intents + local script runner -------------
   // Target = {ref} or semantic {name?, role?, tag?, type?}; resolved at
   // execution time against a fresh snapshot, uniqueness enforced. Raw
@@ -316,7 +341,7 @@
     return { ok: true, results };
   }
 
-  root.PodLink = { PLANES, envelope, LatestQueue, ScreencastSession, StatePlane,
+  root.PodLink = { PLANES, envelope, LatestQueue, ScreencastSession, SnapshotCache, StatePlane,
     StateReceiver, Lease, resolveTarget, conditionMet, runScript,
     normalizeSnapshot, diffSnapshots };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

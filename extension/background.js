@@ -14,13 +14,16 @@ if(typeof importScripts==='function'&&!globalThis.PodLink)importScripts('podlink
 const PL=globalThis.PodLink;
 const B=globalThis.browser||chrome;
 const hasCdp=typeof B.debugger?.attach==='function';
-const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set();
+const consoleLog=new Map(), networkLog=new Map(), networkRequests=new Map(); const attached=new Set(), axEnabled=new Set();
 async function cfg(){return B.storage.local.get({mode:'relay',relay:'',room:'',deviceSecret:'',companion:'http://127.0.0.1:8765',secret:'',paused:false,guard:true,control:true,keepAwake:true,autoUpdate:true,webhookUrl:'',webhookSecret:'',webhookApps:''});}
 // console/network capture only while configured and not paused - same outcome
 // as Chrome's capture-while-attached model, but explicit and uniform, so pause
 // means pause in both browsers. Fails closed until the first storage read.
 let captureEnabled=false;
-async function refreshCapture(){const c=await cfg();captureEnabled=!c.paused&&((c.mode!=='companion'&&c.relay&&c.room)||(c.mode==='companion'&&c.secret));}
+// Owner pause, mirrored in memory via storage.onChanged so the script
+// runner's per-step gate never pays a storage read per step.
+let pausedFlag=false;
+async function refreshCapture(){const c=await cfg();pausedFlag=!!c.paused;captureEnabled=!c.paused&&((c.mode!=='companion'&&c.relay&&c.room)||(c.mode==='companion'&&c.secret));}
 refreshCapture();
 B.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&(ch.relay||ch.room||ch.secret||ch.mode||ch.paused))refreshCapture();});
 async function activeTab(id){ if(id) return B.tabs.get(id);
@@ -52,11 +55,12 @@ async function stopScreencast(tabId){
 }
 // Owner pause is a kill switch for realtime too: revoke lease, stop capture.
 B.storage.onChanged.addListener(async(ch,area)=>{
+  if(area==='local'&&ch.paused)pausedFlag=!!ch.paused.newValue;
   if(area==='local'&&ch.paused?.newValue){podLease.revoke('owner_pause');
     for(const id of [...screencasts.keys()])await stopScreencast(id);}
 });
 if(hasCdp){
-  B.debugger.onDetach.addListener(src=>{attached.delete(src.tabId);screencasts.get(src.tabId)?.stop();});
+  B.debugger.onDetach.addListener(src=>{attached.delete(src.tabId);axEnabled.delete(src.tabId);screencasts.get(src.tabId)?.stop();});
   B.debugger.onEvent.addListener(async(src,method,p)=>{
     // Screencast ack first, before any await that could stall the stream:
     // CDP sends no next frame until this one is acked.
@@ -106,7 +110,7 @@ if(hasCdp){
       if(entry){entry.status=-1;entry.error=String(d.error||'failed').slice(0,120);entry.at=Date.now();reqs.delete(d.requestId)}},filter);
   }
 }
-B.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);statePlanes.delete(id);screencasts.delete(id);});
+B.tabs.onRemoved.addListener(id=>{consoleLog.delete(id);networkLog.delete(id);networkRequests.delete(id);attached.delete(id);axEnabled.delete(id);statePlanes.delete(id);screencasts.delete(id);});
 const snapshotFn=()=>{ // runs in page; refs stable within page load
   const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
     .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;}).slice(0,300);
@@ -200,16 +204,20 @@ async function waitForTabLoad(tabId,url){
 // PodLink state collection: DOM semantic tree + (Chrome) AX tree, one
 // node list for diffing. AX failure degrades to DOM-only, named in result.
 async function collectState(tabId){
-  const dom=await execIn(tabId,snapshotFn);
-  let ax=[],axError=null;
-  if(hasCdp){
-    try{await cdp(tabId,'Accessibility.enable');
+  // DOM snapshot and AX tree are independent reads: pipeline them instead
+  // of paying both round-trips serially on every observe/run. AX is
+  // enabled once per tab, not once per collect.
+  const axP=(async()=>{
+    if(!hasCdp)return{ax:[],axError:null};
+    try{
+      if(!axEnabled.has(tabId)){await cdp(tabId,'Accessibility.enable');axEnabled.add(tabId);}
       const r=await cdp(tabId,'Accessibility.getFullAXTree',{depth:12});
-      ax=(r.nodes||[]).filter(n=>!n.ignored&&n.role?.value&&n.role.value!=='none')
+      return{ax:(r.nodes||[]).filter(n=>!n.ignored&&n.role?.value&&n.role.value!=='none')
         .slice(0,300).map(n=>({key:'ax:'+n.nodeId,source:'ax',ref:null,tag:'',
-          role:n.role.value,type:'',name:String(n.name?.value||'').slice(0,120)}));
-    }catch(e){axError=String(e.message||e).slice(0,120);}
-  }
+          role:n.role.value,type:'',name:String(n.name?.value||'').slice(0,120)})),axError:null};
+    }catch(e){axEnabled.delete(tabId);return{ax:[],axError:String(e.message||e).slice(0,120)};}
+  })();
+  const [dom,{ax,axError}]=await Promise.all([execIn(tabId,snapshotFn),axP]);
   return {...dom,elements:[...(dom.elements||[]),...ax],axNodes:ax.length,axError};
 }
 function planeFor(tabId){
@@ -245,14 +253,14 @@ const tools={
   async browser_cookies(a){const list=await B.cookies.getAll({url:a.url});
     return list.map(c=>({name:c.name,value:c.value,domain:c.domain,path:c.path,httpOnly:c.httpOnly,secure:c.secure}));},
   async browser_click(a){const t=await activeTab(a.tabId);
-    const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y}; await showPointer(t.id,p);
-    if(hasCdp){await mouse(t.id,'mouseMoved',p.x,p.y);await mouse(t.id,'mousePressed',p.x,p.y);
-      await mouse(t.id,'mouseReleased',p.x,p.y);}
+    const p=a.ref?await refCenter(t.id,a.ref):{x:a.x,y:a.y}; showPointer(t.id,p); // presence never blocks input
+    if(hasCdp){await Promise.all([mouse(t.id,'mouseMoved',p.x,p.y),
+      mouse(t.id,'mousePressed',p.x,p.y),mouse(t.id,'mouseReleased',p.x,p.y)]);}
     else await domClick(t.id,p);
     return{clicked:p,tabId:t.id};},
   async browser_type(a){const t=await activeTab(a.tabId);
     if(a.ref){const p=await refCenter(t.id,a.ref);
-      if(hasCdp){await mouse(t.id,'mousePressed',p.x,p.y);await mouse(t.id,'mouseReleased',p.x,p.y);}
+      if(hasCdp){await Promise.all([mouse(t.id,'mousePressed',p.x,p.y),mouse(t.id,'mouseReleased',p.x,p.y)]);}
       else{await domClick(t.id,p);
         // elementFromPoint may hit a child/overlay; the ref element itself is the typing target.
         await execIn(t.id,r=>document.querySelector('[data-browserpod-ref="'+CSS.escape(r)+'"]')?.focus?.(),[a.ref]);}}
@@ -278,18 +286,19 @@ const tools={
     const commandKey=modifiers&(1|2|4);
     const text=commandKey?'':(key.length===1?key:(key==='Enter'?'\r':''));
     if(hasCdp){
-      await cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text});
-      await cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode});
+      await Promise.all([
+        cdp(t.id,'Input.dispatchKeyEvent',{type:text?'keyDown':'rawKeyDown',key,code,modifiers,windowsVirtualKeyCode,text,unmodifiedText:text}),
+        cdp(t.id,'Input.dispatchKeyEvent',{type:'keyUp',key,code,modifiers,windowsVirtualKeyCode})]);
     }else await domKey(t.id,{key,code,modifiers,keyCode:windowsVirtualKeyCode},a.ref);
     return{key:a.key,tabId:t.id};},
-  async browser_scroll(a){const t=await activeTab(a.tabId);await showPointer(t.id,{x:a.x||400,y:a.y||400});
+  async browser_scroll(a){const t=await activeTab(a.tabId);showPointer(t.id,{x:a.x||400,y:a.y||400});
     if(a.ref){await refCenter(t.id,a.ref);return{scrolledTo:a.ref};}
     if(hasCdp)await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
     else await execIn(t.id,d=>window.scrollBy({top:d,behavior:'instant'}),[a.dy||600]);
     return{dy:a.dy||600,tabId:t.id};},
   async browser_wait(a){const t=await activeTab(a.tabId);const end=Date.now()+(a.ms||1000);
     while(Date.now()<end){ if(a.text){const found=await execIn(t.id,txt=>document.body.innerText.includes(txt),[a.text]);
-      if(found)return{found:a.text};} await new Promise(r=>setTimeout(r,250)); }
+      if(found)return{found:a.text};} await new Promise(r=>setTimeout(r,50)); }
     return{waited:a.ms||1000,found:a.text?false:undefined};},
   async browser_evaluate(a){const t=await activeTab(a.tabId);
     if(hasCdp){
@@ -317,18 +326,20 @@ const tools={
     const owner=String(a.owner||'agent').slice(0,60);
     const got=podLease.acquire(owner);
     if(!got.ok)throw new Error('lease_held_by_other: '+got.owner);
+    const snapCache=new PL.SnapshotCache({maxAgeMs:40});
+    const input=fn=>async(...args)=>{try{return await fn(...args);}finally{snapCache.invalidate();}};
     const adapter={
-      snapshot:async()=>tools.browser_snapshot({tabId:t.id}),
-      click:async target=>tools.browser_click({tabId:t.id,ref:target.ref||undefined,x:target.x,y:target.y}),
-      type:async(target,text,submit)=>tools.browser_type({tabId:t.id,ref:target?.ref||undefined,text,submit}),
-      key:async key=>tools.browser_key({tabId:t.id,key}),
-      scroll:async(dy,target)=>tools.browser_scroll({tabId:t.id,dy,ref:target?.ref}),
-      navigate:async url=>tools.browser_navigate({tabId:t.id,url}),
+      snapshot:async()=>snapCache.get(()=>tools.browser_snapshot({tabId:t.id})),
+      click:input(async target=>tools.browser_click({tabId:t.id,ref:target.ref||undefined,x:target.x,y:target.y})),
+      type:input(async(target,text,submit)=>tools.browser_type({tabId:t.id,ref:target?.ref||undefined,text,submit})),
+      key:input(async key=>tools.browser_key({tabId:t.id,key})),
+      scroll:input(async(dy,target)=>tools.browser_scroll({tabId:t.id,dy,ref:target?.ref})),
+      navigate:input(async url=>tools.browser_navigate({tabId:t.id,url})),
     };
     try{
       const out=await PL.runScript(a.steps,adapter,{lease:podLease,owner,pollMs:50,
-        beforeStep:async()=>{const c=await cfg();
-          if(c.paused){podLease.revoke('owner_pause');throw new Error('paused_by_owner');}},
+        beforeStep:async()=>{
+          if(pausedFlag){podLease.revoke('owner_pause');throw new Error('paused_by_owner');}},
         onCursor:p=>{try{podLease.setCursor(owner,p);}catch{} showPointer(t.id,p);}});
       const state=await collectState(t.id).catch(()=>null);
       const observe=state?planeFor(t.id).observe(state,a.sinceSeq??null):null;
@@ -387,15 +398,15 @@ async function runTool(cmd){
     const t=await activeTab(cmd.args?.tabId).catch(()=>null);
     if(t && SENSITIVE.test((t.url||'')+' '+(t.title||''))) throw new Error('sensitive_page_protected');
   }
-  if(c.control) try{await B.action?.setBadgeText({text:'●'});}catch{}
+  if(c.control) try{B.action?.setBadgeText({text:'●'})?.catch?.(()=>{});}catch{}
 
-  if(c.control && !['browser_screenshot','browser_status','browser_tabs','browser_observe','browser_interrupt','browser_screencast'].includes(cmd.tool)){const t=await activeTab(cmd.args?.tabId).catch(()=>null);if(t)await showAgentOverlay(t.id,null);}
+  if(c.control && !['browser_screenshot','browser_status','browser_tabs','browser_observe','browser_interrupt','browser_screencast'].includes(cmd.tool)){const t=await activeTab(cmd.args?.tabId).catch(()=>null);if(t)showAgentOverlay(t.id,null);}
   if(c.keepAwake) try{B.power?.requestKeepAwake('display');}catch{}
   let outcome='ok';
   try{ return await tools[cmd.tool](cmd.args||{}); }
   catch(e){ outcome='error'; throw e; }
   finally{
-    if(c.control) try{await B.action?.setBadgeText({text:''});}catch{}
+    if(c.control) try{B.action?.setBadgeText({text:''})?.catch?.(()=>{});}catch{}
     if(c.keepAwake) try{B.power?.releaseKeepAwake();}catch{}
     if(c.webhookUrl && (!c.webhookApps || c.webhookApps.split(',').map(x=>x.trim()).includes(cmd.tool))){
       fetch(c.webhookUrl,{method:'POST',headers:{'Content-Type':'application/json',...(c.webhookSecret?{'x-browserpod-secret':c.webhookSecret}:{})},
