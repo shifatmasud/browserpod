@@ -85,7 +85,7 @@ function simulate(costs, patched) {
     } else if (s.intent === 'key') {
       ms += patched ? cdp : 2 * cdp;
     } else if (s.intent === 'wait') {
-      ms += snapCost + 25;              // 1 snapshot hit + avg poll quantization 50/2 (condition lands mid-poll)
+      ms += patched ? exec : snapCost + 25; // event wait: 1 evaluate arm, 0 quantization; old: snapshot + avg 50/2 poll quantization
     } else if (s.intent === 'scroll') {
       ms += (patched ? 0 : exec) + cdp; // showPointer + wheel
     } else if (s.intent === 'read') {
@@ -109,3 +109,76 @@ for (const [label, costs] of [
 }
 console.log('\nMuse browser comparison: 10 steps = 10 model turns (screenshot+decide+act each).');
 for (const turnS of [3, 8, 15]) console.log(`  model turn ${turnS}s/step -> ${turnS * 10}s/flow vs PodLink 1 turn + local script above`);
+
+
+// --- Transport bench: MEASURED loopback direct WS vs long-poll ----------
+// Real companion server on 127.0.0.1, fake extension answering instantly.
+// This measures transport only (no Chrome, no page): direct persistent
+// socket dispatch RTT vs long-poll dispatch RTT, 100 commands each.
+{
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const { createServer } = await import('../companion/server.mjs');
+  const pct = (a, q) => a.slice().sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))];
+  async function benchTransport(label, connectExt) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bp-bench-'));
+    const app = createServer({ stateDir: dir, bridgeSecret: 'bench-secret', timeoutMs: 10000, pollTimeoutMs: 25000 });
+    const addr = await app.listen(0); const base = `http://127.0.0.1:${addr.port}`;
+    const { token } = await (await fetch(base + '/pair', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: app.pairingCode(), scopes: ['browser:read'] }) })).json();
+    const stop = await connectExt(base, addr.port);
+    const call = async () => {
+      const t0 = now();
+      const r = await fetch(base + '/mcp', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+          params: { name: 'browser_tabs', arguments: {} } }) });
+      await r.json(); return now() - t0;
+    };
+    await call(); // warm
+    const times = [];
+    for (let i = 0; i < 100; i++) times.push(await call());
+    console.log(`${label}: dispatch RTT p50 ${pct(times, 0.5).toFixed(2)} ms, p95 ${pct(times, 0.95).toFixed(2)} ms (100 cmds, loopback, fake ext)`);
+    await stop(); app.srv.close();
+    return times;
+  }
+  await benchTransport('direct persistent WS (measured)', async (base, port) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/bridge/ws`);
+    await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
+    const ready = new Promise(res => ws.addEventListener('message', e => {
+      const m = JSON.parse(e.data);
+      if (m.type === '__bp_auth_ok') res();
+      if (m.id && m.tool) ws.send(JSON.stringify({ id: m.id, result: { ok: true } }));
+    }));
+    ws.send(JSON.stringify({ type: '__bp_auth', secret: 'bench-secret', path: 'direct' }));
+    await ready;
+    // keepalive ping RTT on the same socket
+    const pings = [];
+    for (let i = 0; i < 50; i++) {
+      const t0 = now();
+      await new Promise(res => {
+        const h = e => { const m = JSON.parse(e.data);
+          if (m.type === '__bp_pong' && m.seq === i) { ws.removeEventListener('message', h); res(); } };
+        ws.addEventListener('message', h);
+        ws.send(JSON.stringify({ type: '__bp_ping', seq: i, t: Date.now(), rttMs: null }));
+      });
+      pings.push(now() - t0);
+    }
+    console.log(`direct keepalive ping RTT p50 ${pct(pings, 0.5).toFixed(2)} ms, p95 ${pct(pings, 0.95).toFixed(2)} ms (50 pings, loopback)`);
+    return async () => ws.close();
+  });
+  await benchTransport('legacy long-poll (measured)', async (base) => {
+    let stop = false;
+    (async () => { while (!stop) { try {
+      const r = await fetch(base + '/bridge/poll', { headers: { 'x-browserpod-bridge': 'bench-secret' } });
+      const cmd = await r.json();
+      if (cmd.id) await fetch(base + '/bridge/result', { method: 'POST',
+        headers: { 'x-browserpod-bridge': 'bench-secret', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: cmd.id, result: { ok: true } }) });
+    } catch { await new Promise(r => setTimeout(r, 10)); } } })();
+    await new Promise(r => setTimeout(r, 100));
+    return async () => { stop = true; };
+  });
+  console.log('relay RTT: not measured here (needs deployed Worker + real Chrome); status reports it live via keepalive.');
+  console.log('event wait vs settle poll (simulated): condition lands uniformly in a 50ms poll window => avg 25ms, p95 ~47ms quantization; MutationObserver event wait = 0 quantization + 1 evaluate arm.');
+}

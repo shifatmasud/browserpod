@@ -75,7 +75,9 @@ test('worker: CORS headers on all responses, /health without/with room, room val
   const rHealth=await worker.fetch(new Request(`https://r.example/health?room=${room}`),env);
   assert.equal(rHealth.status,200);
   assert.equal(rHealth.headers.get('Access-Control-Allow-Origin'),'*');
-  assert.deepEqual(await rHealth.json(),{ok:true,extensionOnline:false});
+  const rhj=await rHealth.json();
+  assert.equal(rhj.ok,true);assert.equal(rhj.extensionOnline,false);
+  assert.equal(rhj.transport.path,'relay');assert.equal(rhj.transport.online,false);
 
   const reg=await worker.fetch(new Request(`https://r.example/register?room=${room}`,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:'dev-secret'})}),env);
@@ -144,3 +146,23 @@ test('default full access: no owner scopes = read+write, agent cannot self-grant
   const {code:c2}=await core.newPairingCode('s',['browser:read','browser:control']);
   const out2=await core.pair(c2,'ok',['browser:read','browser:control','browser:evaluate']);
   assert.deepEqual(out2.scopes,['browser:read','browser:control']);});
+
+test('relay keepalive: ping answered with pong, transport direct|relay + RTT in status', async()=>{
+  const {core,token}=await setup();
+  const sent=[];
+  const detach=core.attachExtension(m=>sent.push(JSON.parse(m)));
+  core.onExtensionMessage({type:'__bp_ping',seq:7,t:1000,rttMs:42});
+  assert.equal(sent.length,1);
+  assert.equal(sent[0].type,'__bp_pong'); assert.equal(sent[0].seq,7); assert.equal(sent[0].t,1000);
+  const st=await core.status('dev-secret');
+  assert.equal(st.transport.path,'relay');
+  assert.equal(st.transport.online,true);
+  assert.equal(st.transport.rttMs,42);
+  const out=await core.mcp({jsonrpc:'2.0',id:9,method:'tools/call',
+    params:{name:'browser_status',arguments:{}}},token);
+  const status=JSON.parse(out.result.content[0].text);
+  assert.equal(status.transport.path,'relay');
+  assert.equal(status.transport.rttMs,42);
+  detach();
+  assert.equal((await core.status('dev-secret')).transport.online,false);
+});

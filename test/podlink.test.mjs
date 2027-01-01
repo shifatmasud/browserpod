@@ -116,6 +116,7 @@ test('script: semantic intents run locally, wait on condition, one result', asyn
     key: async k => calls.push(['key', k]),
     scroll: async dy => calls.push(['scroll', dy]),
     navigate: async url => calls.push(['nav', url]),
+    waitFor: async (step) => P.conditionMet(page, step),
   };
   const lease = new P.Lease({}); lease.acquire('agent');
   const out = await P.runScript([
@@ -157,11 +158,10 @@ test('script: ambiguous/missing target and revoke halt before next input', async
 
 test('script: wait timeout is divergence, not blind retry', async () => {
   const adapter = { snapshot: async () => snap([], { text: 'nothing' }),
+    waitFor: async () => false,
     click: async () => {}, type: async () => {}, key: async () => {},
     scroll: async () => {}, navigate: async () => {} };
-  let t = 0;
-  const out = await P.runScript([{ intent: 'wait', text: 'never', timeoutMs: 100 }],
-    adapter, { sleep: async ms => { t += ms; }, now: () => t, pollMs: 25 });
+  const out = await P.runScript([{ intent: 'wait', text: 'never', timeoutMs: 100 }], adapter, {});
   assert.equal(out.ok, false); assert.match(out.error, /wait_timeout/);
 });
 
@@ -195,4 +195,54 @@ test('snapshot cache: reuse until input dirties or age expires', async () => {
   assert.equal((await cache.get(fetch)).n, 2, 'input dirties the cache');
   t += 50; // wider than a 50ms wait poll spacing vs 40ms cap: polls read fresh
   assert.equal((await cache.get(fetch)).n, 3, 'aged snapshot refetched');
+});
+
+test('transport: direct candidate first, relay fallback, endpoint scope classified', () => {
+  const cands = P.transportCandidates({
+    mode: 'relay', relay: 'https://relay.example', room: 'r1',
+    companion: 'http://192.168.1.5:8765', secret: 's',
+  });
+  assert.deepEqual(cands.map(c => c.path), ['direct', 'relay']);
+  assert.equal(cands[0].scope, 'lan');
+  assert.equal(P.classifyEndpoint('http://127.0.0.1:8765').scope, 'loopback');
+  assert.equal(P.classifyEndpoint('https://asus.tail1234.ts.net').scope, 'tailnet');
+  assert.equal(P.classifyEndpoint('http://100.101.2.3:8765').scope, 'tailnet');
+  assert.equal(P.classifyEndpoint('https://example.com').scope, 'public');
+  // Relay-only config stays relay-only; companion-only stays direct-only.
+  assert.deepEqual(P.transportCandidates({ relay: 'https://r.example', room: 'r' }).map(c => c.path), ['relay']);
+  assert.deepEqual(P.transportCandidates({ companion: 'http://127.0.0.1:8765', secret: 's' }).map(c => c.path), ['direct']);
+  assert.deepEqual(P.transportCandidates({}), []);
+});
+
+test('transport: RTT tracker EMA + preferred path summary', () => {
+  const t = new P.TransportTracker();
+  assert.equal(t.summary().preferred, null);
+  t.setOnline('relay', true); t.recordRtt('relay', 80);
+  assert.equal(t.summary().preferred, 'relay');
+  assert.equal(t.summary().relay.rttMs, 80);
+  t.setOnline('direct', true); t.recordRtt('direct', 4); t.recordRtt('direct', 8);
+  const s = t.summary();
+  assert.equal(s.preferred, 'direct', 'direct preferred when online');
+  assert.ok(s.direct.rttMs >= 4 && s.direct.rttMs <= 8);
+  assert.equal(s.direct.samples, 2);
+  t.setOnline('direct', false);
+  assert.equal(t.summary().preferred, 'relay', 'falls back to relay');
+  assert.equal(t.summary().direct.online, false);
+});
+
+test('script: wait uses adapter event wait, never snapshot polling', async () => {
+  let snapshots = 0; const waits = [];
+  const adapter = {
+    snapshot: async () => { snapshots++; return snap([]); },
+    waitFor: async (step, timeoutMs) => { waits.push([step.text, timeoutMs]); return true; },
+    click: async () => {}, type: async () => {}, key: async () => {},
+    scroll: async () => {}, navigate: async () => {},
+  };
+  const out = await P.runScript([{ intent: 'wait', text: 'done', timeoutMs: 3000 }], adapter, {});
+  assert.equal(out.ok, true);
+  assert.deepEqual(waits, [['done', 3000]]);
+  assert.equal(snapshots, 0, 'event wait replaces settle polling');
+  const adapter2 = { ...adapter, waitFor: async () => false };
+  const out2 = await P.runScript([{ intent: 'wait', text: 'never', timeoutMs: 10 }], adapter2, {});
+  assert.equal(out2.ok, false); assert.match(out2.error, /wait_timeout/);
 });

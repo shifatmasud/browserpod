@@ -25,7 +25,7 @@ const eq=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.lengt
 export class RelayCore{
   // store: {get(k),put(k,v)} async KV (DO storage in prod, Map in tests)
   constructor(store,{now=()=>Date.now(),timeoutMs=30000,sentry=null,sentryDsn=''}={}){this.store=store;this.now=now;this.timeoutMs=timeoutMs;this.sentry=sentry||createSentry({dsn:sentryDsn});
-    this.ext=null;this.pending=new Map();this.pairFails=0;}
+    this.ext=null;this.pending=new Map();this.pairFails=0;this.transport={path:'relay',online:false,rttMs:null,lastSeenAt:null,since:null};}
   async state(){return (await this.store.get('state'))||{deviceHash:null,clients:[],paused:false,activity:[],pair:null};}
   async save(s){await this.store.put('state',s);}
   // First claim wins: extension generates device secret locally, registers hash.
@@ -58,15 +58,29 @@ export class RelayCore{
     return{clients:s.clients.length};}
   async status(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();
-    return{version:'0.2.1',paused:s.paused,extensionOnline:!!this.ext,
+    return{version:'0.2.5',paused:s.paused,extensionOnline:!!this.ext,transport:this.transportStatus(),
       clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes})),
       activity:s.activity,sentry:{configured:this.sentry.configured}};}
   async clearActivity(secret){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();s.activity=[];await this.save(s);return{activity:0};}
   async setPaused(secret,paused){if(!await this.deviceOk(secret))throw new Error('device_auth');
     const s=await this.state();s.paused=!!paused;await this.save(s);return{paused:s.paused};}
-  attachExtension(send){this.ext=send;return()=>{if(this.ext===send)this.ext=null;};}
-  onExtensionMessage(msg){const p=this.pending.get(msg.id);if(!p)return;
+  attachExtension(send){this.ext=send;
+    this.transport={...this.transport,online:true,since:this.now(),lastSeenAt:this.now()};
+    return()=>{if(this.ext===send){this.ext=null;
+      this.transport={...this.transport,online:false,since:null};}};}
+  transportStatus(){return{...this.transport,online:!!this.ext};}
+  onExtensionMessage(msg){
+    // Keepalive: extension pings every ~20s with its last measured RTT;
+    // pong echoes seq/t so it can measure the next one. Never a command.
+    if(msg&&msg.type==='__bp_ping'){
+      this.transport={path:'relay',online:true,since:this.transport.since||this.now(),
+        rttMs:Number.isFinite(msg.rttMs)?Math.round(msg.rttMs):this.transport.rttMs,
+        lastSeenAt:this.now()};
+      try{this.ext?.(JSON.stringify({type:'__bp_pong',seq:msg.seq??null,t:msg.t??null,serverAt:this.now()}));}catch{}
+      return;
+    }
+    const p=this.pending.get(msg.id);if(!p)return;
     this.pending.delete(msg.id);msg.error?p.reject(new Error(msg.error)):p.resolve(msg.result);}
   dispatch(tool,args){if(!this.ext)return Promise.reject(new Error('extension_offline'));
     const id=rand(8);return new Promise((resolve,reject)=>{this.pending.set(id,{resolve,reject});
@@ -78,7 +92,7 @@ export class RelayCore{
     if(!client)return err(-32000,'unauthorized: pair first');
     if(msg.id===undefined)return null;
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.1'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.5'}});
     if(msg.method==='ping')return reply({});
     const allowed=t=>client.scopes.includes(t.scope)||(t.scope==='browser:read'&&client.scopes.includes('browser:control'));
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(allowed).map(({scope,...t})=>t)});
@@ -87,7 +101,7 @@ export class RelayCore{
       if(!allowed(tool))return err(-32001,'scope_required: '+tool.scope);
       const s=await this.state();if(s.paused)return err(-32002,'paused');
       try{const out=name==='browser_status'
-          ?{extensionOnline:!!this.ext,paused:s.paused,version:'0.2.1',clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,20)}
+          ?{extensionOnline:!!this.ext,paused:s.paused,version:'0.2.5',transport:this.transportStatus(),clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,20)}
           :await this.dispatch(name,args);
         s.activity=[{at:new Date(this.now()).toISOString(),tool:name,scope:tool.scope,outcome:'ok',
           ...(name==='browser_type'?{textLength:(args.text||'').length}:{})},...s.activity].slice(0,200);

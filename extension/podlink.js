@@ -227,11 +227,11 @@
   }
 
   // Speculative snapshot reuse inside one local script: a snapshot taken
-  // for a wait/read stays valid for the next step's target resolution
-  // until an input lands (input dirties it) or it ages past maxAgeMs.
-  // Wait polls are spaced wider than maxAgeMs, so polling always reads
-  // fresh; only back-to-back steps reuse. Saves one full DOM snapshot
-  // per wait/read -> tap/type/read chain.
+  // for a read stays valid for the next step's target resolution until an
+  // input lands (input dirties it) or it ages past maxAgeMs. Waits are
+  // event-driven (MutationObserver/CDP in the adapter), never snapshot
+  // polling, so no settle floor is paid. Saves one full DOM snapshot
+  // per read -> tap/type/read chain.
   class SnapshotCache {
     constructor({ maxAgeMs = 40, now = () => Date.now() } = {}) {
       this.maxAgeMs = maxAgeMs; this.now = now; this.snap = null; this.at = 0; this.dirty = true;
@@ -278,9 +278,6 @@
   // returns context — never blind-retries consequential input. Lease is
   // re-checked before every input step, so revoke halts mid-script.
   async function runScript(steps, adapter, opts = {}) {
-    const sleep = opts.sleep || (ms => new Promise(r => setTimeout(r, ms)));
-    const now = opts.now || (() => Date.now());
-    const pollMs = opts.pollMs ?? 50;
     const results = [];
     if (!Array.isArray(steps) || !steps.length) return { ok: false, error: 'steps_required', results };
     if (steps.length > 100) return { ok: false, error: 'steps_too_many: max 100', results };
@@ -311,15 +308,17 @@
           case 'navigate': await adapter.navigate(step.url);
             results.push({ intent: 'navigate', url: step.url }); break;
           case 'wait': case 'assert': {
-            const deadline = now() + (step.timeoutMs ?? (step.intent === 'assert' ? 0 : 5000));
-            for (;;) {
-              const snap = await adapter.snapshot();
-              if (conditionMet(snap, step)) { results.push({ intent: step.intent, found: true }); break; }
-              if (now() >= deadline)
-                throw new Error((step.intent === 'assert' ? 'assert_failed' : 'wait_timeout') +
-                  ': ' + JSON.stringify({ text: step.text, urlIncludes: step.urlIncludes, target: step.target }));
-              await sleep(pollMs);
-            }
+            const timeoutMs = step.timeoutMs ?? (step.intent === 'assert' ? 0 : 5000);
+            // Event wait only (MutationObserver / CDP / tab events in the
+            // adapter): resolves the moment the condition lands. Settle
+            // polling is deleted — an adapter without an event source
+            // fails loud instead of silently paying a poll floor.
+            if (!adapter.waitFor) throw new Error('wait_requires_event_source');
+            const found = await adapter.waitFor(step, timeoutMs);
+            if (!found)
+              throw new Error((step.intent === 'assert' ? 'assert_failed' : 'wait_timeout') +
+                ': ' + JSON.stringify({ text: step.text, urlIncludes: step.urlIncludes, target: step.target }));
+            results.push({ intent: step.intent, found: true });
             break;
           }
           case 'read': {
@@ -341,7 +340,76 @@
     return { ok: true, results };
   }
 
+
+  // --- Transport plane: direct persistent first, relay fallback ---------
+  // The extension cannot listen, so "direct" is one persistent outbound
+  // WebSocket to the owner's companion (loopback/LAN/tailnet — no relay
+  // hop); "relay" is the persistent outbound WSS to the owner's Cloudflare
+  // Worker. Both links are held when both are configured: agents reach
+  // the pod through whichever endpoint they paired with, direct is the
+  // preferred path, relay is the fallback, and keepalive ping/pong on
+  // each link measures RTT so slow is never a mystery.
+  function classifyEndpoint(url) {
+    let host = '';
+    try { host = new URL(String(url || '')).hostname.toLowerCase(); } catch { return { scope: 'public', host: '' }; }
+    if (host === 'localhost' || host === '::1' || host.startsWith('127.')) return { scope: 'loopback', host };
+    if (host.endsWith('.ts.net')) return { scope: 'tailnet', host };
+    const m = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (m) {
+      const [a, b] = [Number(m[1]), Number(m[2])];
+      if (a === 100 && b >= 64 && b <= 127) return { scope: 'tailnet', host }; // CGNAT = Tailscale range
+      if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a === 169 && b === 254)
+        return { scope: 'lan', host };
+    }
+    if (host.endsWith('.local')) return { scope: 'lan', host };
+    return { scope: 'public', host };
+  }
+  // Ordered link candidates from owner config. Direct needs the companion
+  // URL + bridge secret; relay needs relay URL + room. Order is the
+  // preference order, never an exclusive choice.
+  function transportCandidates(cfg = {}) {
+    const out = [];
+    if (cfg.companion && cfg.secret)
+      out.push({ path: 'direct', url: String(cfg.companion).replace(/\/+$/, ''),
+        scope: classifyEndpoint(cfg.companion).scope });
+    if (cfg.relay && cfg.room)
+      out.push({ path: 'relay', url: String(cfg.relay).replace(/\/+$/, ''), scope: 'relay' });
+    return out;
+  }
+  class TransportTracker {
+    constructor({ now = () => Date.now() } = {}) {
+      this.now = now;
+      this.links = {
+        direct: { online: false, rttMs: null, lastRttMs: null, samples: 0, since: null, lastSeenAt: null },
+        relay: { online: false, rttMs: null, lastRttMs: null, samples: 0, since: null, lastSeenAt: null },
+      };
+    }
+    setOnline(path, online) {
+      const l = this.links[path]; if (!l) return;
+      if (online && !l.online) l.since = this.now();
+      if (!online) l.since = null;
+      l.online = !!online;
+      if (online) l.lastSeenAt = this.now();
+    }
+    recordRtt(path, ms) {
+      const l = this.links[path];
+      if (!l || !Number.isFinite(ms) || ms < 0) return;
+      l.lastRttMs = Math.round(ms);
+      l.rttMs = l.rttMs === null ? Math.round(ms) : Math.round(l.rttMs * 0.7 + ms * 0.3);
+      l.samples++; l.lastSeenAt = this.now(); l.online = true;
+      if (!l.since) l.since = this.now();
+    }
+    summary() {
+      const view = l => ({ online: l.online, rttMs: l.rttMs, lastRttMs: l.lastRttMs,
+        samples: l.samples, since: l.since, lastSeenAt: l.lastSeenAt });
+      const preferred = this.links.direct.online ? 'direct'
+        : this.links.relay.online ? 'relay' : null;
+      return { preferred, path: preferred,
+        direct: view(this.links.direct), relay: view(this.links.relay) };
+    }
+  }
+
   root.PodLink = { PLANES, envelope, LatestQueue, ScreencastSession, SnapshotCache, StatePlane,
     StateReceiver, Lease, resolveTarget, conditionMet, runScript,
-    normalizeSnapshot, diffSnapshots };
+    normalizeSnapshot, diffSnapshots, classifyEndpoint, transportCandidates, TransportTracker };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

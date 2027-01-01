@@ -1,6 +1,8 @@
-// BrowserPod extension service worker. Default: outbound WebSocket to the
-// owner's own Cloudflare Worker relay. Optional: local companion long-poll
-// when the owner picks Companion in Settings. Executes tools via
+// BrowserPod extension service worker. Transport: ONE persistent outbound
+// WebSocket per configured path — direct to the owner's companion
+// (loopback/LAN/tailnet, preferred) and/or relay to the owner's own
+// Cloudflare Worker (fallback) — both keepalive ping/pong with RTT.
+// Executes tools via
 // tabs/scripting + debugger (CDP).
 // Chrome uses chrome.debugger (trusted input, console+network capture).
 // Firefox has no debugger API: DOM events for input, tabs.captureTab for
@@ -23,9 +25,9 @@ let captureEnabled=false;
 // Owner pause, mirrored in memory via storage.onChanged so the script
 // runner's per-step gate never pays a storage read per step.
 let pausedFlag=false;
-async function refreshCapture(){const c=await cfg();pausedFlag=!!c.paused;captureEnabled=!c.paused&&((c.mode!=='companion'&&c.relay&&c.room)||(c.mode==='companion'&&c.secret));}
+async function refreshCapture(){const c=await cfg();pausedFlag=!!c.paused;captureEnabled=!c.paused&&!!((c.relay&&c.room)||c.secret);}
 refreshCapture();
-B.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&(ch.relay||ch.room||ch.secret||ch.mode||ch.paused))refreshCapture();});
+B.storage.onChanged.addListener((ch,area)=>{if(area==='local'&&(ch.relay||ch.room||ch.secret||ch.companion||ch.mode||ch.paused))refreshCapture();});
 async function activeTab(id){ if(id) return B.tabs.get(id);
   const [t]=await B.tabs.query({active:true,lastFocusedWindow:true}); if(!t) throw new Error('no active tab'); return t; }
 const push=(m,id,v)=>{const a=m.get(id)||[];a.push(v);m.set(id,a.slice(-100));};
@@ -201,6 +203,77 @@ async function waitForTabLoad(tabId,url){
     B.tabs.get(tabId).then(t=>{if(t.status==='complete'&&t.url===url)fin();}).catch(fin);});
   return B.tabs.get(tabId);
 }
+
+// Event-driven condition wait: MutationObserver + navigation events in
+// the page (CDP Runtime.evaluate awaitPromise on Chrome, promise-returning
+// scripting on Firefox), raced with tabs.onUpdated for full navigations
+// that destroy the page context. Resolves the moment the condition lands
+// — no settle sleep, no snapshot polling.
+const waitConditionFn=(cond,timeoutMs)=>new Promise(resolve=>{
+  const nameOf=e=>(e.getAttribute('aria-label')||e.innerText||(e.type==='password'?'':e.value)||e.placeholder||'').trim();
+  const check=()=>{try{
+    if(cond.text!==undefined&&!(document.body?.innerText||'').includes(cond.text))return false;
+    if(cond.urlIncludes!==undefined&&!location.href.includes(cond.urlIncludes))return false;
+    if(cond.target!==undefined){const t=cond.target;
+      if(Number.isFinite(t.x)&&Number.isFinite(t.y)&&!t.ref&&!t.name)return true;
+      const els=[...document.querySelectorAll('a,button,input,textarea,select,[role=button],[role=link],[contenteditable]')]
+        .filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0;});
+      const matches=t.ref?els.filter(e=>e.dataset.browserpodRef===t.ref)
+        :els.filter(e=>(t.name===undefined||nameOf(e).toLowerCase().includes(String(t.name).toLowerCase()))&&
+          (t.role===undefined||(e.getAttribute('role')||'')===t.role)&&
+          (t.tag===undefined||e.tagName.toLowerCase()===t.tag)&&
+          (t.type===undefined||(e.type||'')===t.type));
+      if(matches.length!==1)return false;}
+    return true;}catch{return false;}};
+  if(check())return resolve(true);
+  if(timeoutMs<=0)return resolve(false);
+  let done=false;
+  const fin=v=>{if(done)return;done=true;obs.disconnect();
+    removeEventListener('popstate',onNav);removeEventListener('hashchange',onNav);
+    clearTimeout(timer);resolve(v);};
+  const onNav=()=>{if(check())fin(true);};
+  const obs=new MutationObserver(()=>{if(check())fin(true);});
+  obs.observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+  addEventListener('popstate',onNav);addEventListener('hashchange',onNav);
+  const timer=setTimeout(()=>fin(check()),timeoutMs);
+});
+function waitTabEvent(tabId,ms){
+  return new Promise(r=>{let done=false;
+    const fin=()=>{if(!done){done=true;B.tabs.onUpdated.removeListener(f);clearTimeout(t);r();}};
+    const f=id=>{if(id===tabId)fin();};
+    const t=setTimeout(fin,Math.max(0,ms));
+    B.tabs.onUpdated.addListener(f);});
+}
+async function waitForCondition(tabId,step,timeoutMs){
+  const cond={};
+  if(step.text!==undefined)cond.text=step.text;
+  if(step.urlIncludes!==undefined)cond.urlIncludes=step.urlIncludes;
+  if(step.target!==undefined)cond.target=step.target;
+  const deadline=Date.now()+Math.max(0,timeoutMs);
+  for(;;){
+    const remaining=deadline-Date.now();
+    try{
+      let found;
+      if(hasCdp){
+        const r=await cdp(tabId,'Runtime.evaluate',{
+          expression:`(${waitConditionFn.toString()})(${JSON.stringify(cond)},${Math.max(0,remaining)})`,
+          awaitPromise:true,returnByValue:true});
+        if(r.exceptionDetails)throw new Error('wait_context_gone');
+        found=r.result?.value;
+      }else{
+        found=await execIn(tabId,waitConditionFn,[cond,Math.max(0,remaining)]);
+      }
+      if(typeof found==='boolean')return found;
+      return !!found;
+    }catch(e){
+      // Full navigation destroyed the page context mid-wait: wait for the
+      // tab event (never a sleep-poll), then re-arm the observer.
+      if(Date.now()>=deadline)return false;
+      await waitTabEvent(tabId,deadline-Date.now());
+      if(Date.now()>=deadline)return false;
+    }
+  }
+}
 // PodLink state collection: DOM semantic tree + (Chrome) AX tree, one
 // node list for diffing. AX failure degrades to DOM-only, named in result.
 async function collectState(tabId){
@@ -257,7 +330,7 @@ const tools={
     if(hasCdp){await Promise.all([mouse(t.id,'mouseMoved',p.x,p.y),
       mouse(t.id,'mousePressed',p.x,p.y),mouse(t.id,'mouseReleased',p.x,p.y)]);}
     else await domClick(t.id,p);
-    return{clicked:p,tabId:t.id};},
+    return{clicked:p,tabId:t.id,via:a.ref?'semantic':'coordinate'};},
   async browser_type(a){const t=await activeTab(a.tabId);
     if(a.ref){const p=await refCenter(t.id,a.ref);
       if(hasCdp){await Promise.all([mouse(t.id,'mousePressed',p.x,p.y),mouse(t.id,'mouseReleased',p.x,p.y)]);}
@@ -296,10 +369,11 @@ const tools={
     if(hasCdp)await cdp(t.id,'Input.dispatchMouseEvent',{type:'mouseWheel',x:a.x||400,y:a.y||400,deltaX:0,deltaY:a.dy||600});
     else await execIn(t.id,d=>window.scrollBy({top:d,behavior:'instant'}),[a.dy||600]);
     return{dy:a.dy||600,tabId:t.id};},
-  async browser_wait(a){const t=await activeTab(a.tabId);const end=Date.now()+(a.ms||1000);
-    while(Date.now()<end){ if(a.text){const found=await execIn(t.id,txt=>document.body.innerText.includes(txt),[a.text]);
-      if(found)return{found:a.text};} await new Promise(r=>setTimeout(r,50)); }
-    return{waited:a.ms||1000,found:a.text?false:undefined};},
+  async browser_wait(a){const t=await activeTab(a.tabId);
+    if(a.text){const found=await waitForCondition(t.id,{text:a.text},a.ms||5000);
+      return{found:found?a.text:false};}
+    await new Promise(r=>setTimeout(r,a.ms||1000)); // explicit timed wait only
+    return{waited:a.ms||1000};},
   async browser_evaluate(a){const t=await activeTab(a.tabId);
     if(hasCdp){
       const r=await cdp(t.id,'Runtime.evaluate',{expression:a.script,awaitPromise:true,returnByValue:true});
@@ -318,7 +392,7 @@ const tools={
     const state=await collectState(t.id);
     const msg=planeFor(t.id).observe(state,a.sinceSeq??null);
     return{tabId:t.id,axNodes:state.axNodes,axError:state.axError,
-      lease:podLease.summary(),...msg};},
+      lease:podLease.summary(),transport:transportStatus(),...msg};},
   // Control plane: one local script of semantic intents under the lease.
   // Steps: tap/type/key/scroll/navigate/wait/assert/read with target
   // {ref}|{name,role,tag,type}|{x,y fallback}. Divergence stops the script.
@@ -335,15 +409,16 @@ const tools={
       key:input(async key=>tools.browser_key({tabId:t.id,key})),
       scroll:input(async(dy,target)=>tools.browser_scroll({tabId:t.id,dy,ref:target?.ref})),
       navigate:input(async url=>tools.browser_navigate({tabId:t.id,url})),
+      waitFor:async(step,timeoutMs)=>waitForCondition(t.id,step,timeoutMs),
     };
     try{
-      const out=await PL.runScript(a.steps,adapter,{lease:podLease,owner,pollMs:50,
+      const out=await PL.runScript(a.steps,adapter,{lease:podLease,owner,
         beforeStep:async()=>{
           if(pausedFlag){podLease.revoke('owner_pause');throw new Error('paused_by_owner');}},
         onCursor:p=>{try{podLease.setCursor(owner,p);}catch{} showPointer(t.id,p);}});
       const state=await collectState(t.id).catch(()=>null);
       const observe=state?planeFor(t.id).observe(state,a.sinceSeq??null):null;
-      return{tabId:t.id,...out,observe,lease:podLease.summary()};
+      return{tabId:t.id,...out,observe,lease:podLease.summary(),transport:transportStatus()};
     }finally{podLease.release(owner);}},
   // Presence plane kill switch: revoke lease (halts a running script before
   // its next input), stop screencast, hide cursor/overlay.
@@ -377,10 +452,9 @@ const tools={
     if(action==='status')return{tabId:t.id,...(s?s.summary():{running:false,seq:0,queued:0,frames:0,dropped:0,ackErrors:0})};
     throw new Error('unknown screencast action '+action);},
 };
-// --- relay transport (default) + optional companion poll ------------------
+// --- transport: direct persistent first, relay fallback -----------------
 // Identity: room + deviceSecret generated once here, stored in extension
 // storage; only the secret hash is registered with the owner's relay.
-let ws=null, backoff=1000, connecting=false;
 const hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function ensureIdentity(c){
   if(c.room&&c.deviceSecret)return c;
@@ -423,67 +497,115 @@ async function checkUpdate(){
     if(latest&&latest!==cur&&c.control) try{await B.action?.setBadgeText({text:'↑'});}catch{}
   }catch{}
 }
-async function connectRelay(){
-  if(ws||connecting)return; connecting=true;
+// One persistent WebSocket per configured path, held simultaneously:
+// direct (companion, loopback/LAN/tailnet) is preferred, relay (owner's
+// Cloudflare Worker) is the fallback. Agents use whichever endpoint they
+// paired with; neither path blocks the other. Keepalive ping/pong every
+// 20s measures RTT per link and detects dead sockets (no pong in 55s =>
+// close + reconnect with backoff). Commands serialize across links so two
+// agents on different paths never interleave input; interrupt bypasses
+// the queue so it can halt a running script.
+const tracker=new PL.TransportTracker();
+const transportStatus=()=>tracker.summary();
+const links={
+  direct:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,timer:null},
+  relay:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,timer:null},
+};
+let toolChain=Promise.resolve();
+function dispatchTool(cmd){
+  if(cmd.tool==='browser_interrupt')return runTool(cmd);
+  const run=toolChain.then(()=>runTool(cmd));
+  toolChain=run.catch(()=>{});
+  return run;
+}
+function pingLink(path){
+  const l=links[path];
+  if(!l.ws||l.ws.readyState!==1)return;
+  if(l.lastPongAt&&Date.now()-l.lastPongAt>55000){try{l.ws.close();}catch{}return;}
+  try{l.ws.send(JSON.stringify({type:'__bp_ping',seq:++l.pingSeq,t:Date.now(),
+    rttMs:tracker.summary()[path].rttMs}));}catch{}
+}
+function pingLinks(){pingLink('direct');pingLink('relay');}
+async function startLink(path,cand,c){
+  const l=links[path];
+  if(l.ws||l.connecting)return;
+  l.connecting=true;
   try{
-    const c=await ensureIdentity(await cfg());
-    if(c.mode==='companion'||!c.relay)return;
-    const base=c.relay.trim().replace(/\/+$/,'');
-    const roomParam=encodeURIComponent(c.room);
-    const reg=await fetch(`${base}/register?room=${roomParam}`,{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:c.deviceSecret})});
-    if(!reg.ok)throw new Error('relay register '+reg.status);
-    const url=base.replace(/^http/,'ws')+`/ext?room=${roomParam}&device=${encodeURIComponent(c.deviceSecret)}`;
+    let url;
+    if(path==='relay'){
+      c=await ensureIdentity(c);
+      const roomParam=encodeURIComponent(c.room);
+      const reg=await fetch(`${cand.url}/register?room=${roomParam}`,{method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({secret:c.deviceSecret})});
+      if(!reg.ok)throw new Error('relay register '+reg.status);
+      url=cand.url.replace(/^http/,'ws')+`/ext?room=${roomParam}&device=${encodeURIComponent(c.deviceSecret)}`;
+    }else{
+      url=cand.url.replace(/^http/,'ws')+'/bridge/ws';
+    }
     const sock=new WebSocket(url);
-    ws=sock;
-    sock.onopen=()=>{if(ws===sock){backoff=1000;refreshCapture();}};
-    sock.onmessage=async e=>{
-      let cmd; try{cmd=JSON.parse(e.data);}catch{return;}
-      let out;
-      try{ out={id:cmd.id,result:await runTool(cmd)};
-      }catch(err){ out={id:cmd.id,error:String(err.message||err)}; }
-      try{if(ws===sock)sock.send(JSON.stringify(out));}catch{}
+    l.ws=sock;
+    sock.onopen=()=>{
+      if(l.ws!==sock)return;
+      l.backoff=1000;l.lastPongAt=Date.now();
+      if(path==='direct'){
+        // Secret as first message, never in the URL. Online only after ack.
+        try{sock.send(JSON.stringify({type:'__bp_auth',secret:c.secret,path:'direct'}));}catch{}
+      }else{
+        tracker.setOnline(path,true);refreshCapture();pingLink(path);
+      }
     };
-    sock.onclose=()=>{if(ws===sock){ws=null;setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);}};
+    sock.onmessage=async e=>{
+      let msg;try{msg=JSON.parse(e.data);}catch{return;}
+      if(msg.type==='__bp_pong'){
+        l.lastPongAt=Date.now();
+        if(Number.isFinite(msg.t))tracker.recordRtt(path,Date.now()-msg.t);
+        return;
+      }
+      if(msg.type==='__bp_auth_ok'){tracker.setOnline(path,true);refreshCapture();pingLink(path);return;}
+      if(msg.type==='__bp_auth_error'){try{sock.close();}catch{}return;}
+      let out;
+      try{out={id:msg.id,result:await dispatchTool(msg)};}
+      catch(err){out={id:msg.id,error:String(err.message||err)};}
+      try{if(l.ws===sock&&sock.readyState===1)sock.send(JSON.stringify(out));}catch{}
+    };
+    sock.onclose=()=>{
+      if(l.ws!==sock)return;
+      l.ws=null;tracker.setOnline(path,false);
+      clearTimeout(l.timer);
+      l.timer=setTimeout(connectLinks,l.backoff);
+      l.backoff=Math.min(30000,l.backoff*2);
+    };
     sock.onerror=()=>{try{sock.close();}catch{}};
   }catch(e){
-    setTimeout(connectRelay,backoff);backoff=Math.min(30000,backoff*2);
-  }finally{connecting=false;}
+    clearTimeout(l.timer);
+    l.timer=setTimeout(connectLinks,l.backoff);
+    l.backoff=Math.min(30000,l.backoff*2);
+  }finally{l.connecting=false;}
 }
-B.runtime.onInstalled.addListener(connectRelay);
-B.runtime.onStartup.addListener(connectRelay);
-connectRelay();
+async function connectLinks(){
+  const c=await cfg();
+  const cands=PL.transportCandidates(c);
+  for(const path of ['direct','relay']){
+    const cand=cands.find(x=>x.path===path);
+    if(cand)startLink(path,cand,c);
+    else if(links[path].ws){try{links[path].ws.close();}catch{}links[path].ws=null;tracker.setOnline(path,false);}
+  }
+}
+B.runtime.onInstalled.addListener(connectLinks);
+B.runtime.onStartup.addListener(connectLinks);
+connectLinks();
+setInterval(pingLinks,20000);
 B.alarms?.create('browserpod-relay-keepalive',{periodInMinutes:1});
 B.alarms?.create('browserpod-update-check',{periodInMinutes:1440});
-B.alarms?.onAlarm.addListener(a=>{connectRelay(); if(a.name==='browserpod-update-check')checkUpdate();});
+B.alarms?.onAlarm.addListener(a=>{connectLinks();pingLinks();
+  if(a.name==='browserpod-update-check')checkUpdate();});
 B.storage.onChanged.addListener((ch,area)=>{
   if(area!=='local')return;
-  if(ch.relay||ch.room||ch.deviceSecret){ try{ws?.close();}catch{} ws=null; backoff=1000; }
-  connectRelay(); // popup Save wakes a slept worker
+  if(ch.relay||ch.room||ch.deviceSecret||ch.companion||ch.secret||ch.mode){
+    for(const path of ['direct','relay']){
+      try{links[path].ws?.close();}catch{}
+      links[path].ws=null;links[path].backoff=1000;tracker.setOnline(path,false);
+    }
+  }
+  connectLinks(); // popup Save wakes a slept worker
 });
-
-// Optional companion transport: only when owner selects Companion mode.
-let pollRunning=false;
-async function companionLoop(){
-  if(pollRunning)return; pollRunning=true;
-  try{ while(true){
-    const c=await cfg();
-    if(c.mode!=='companion'||!c.secret){await new Promise(r=>setTimeout(r,3000));continue;}
-    try{
-      const res=await fetch(c.companion.replace(/\/$/,'')+'/bridge/poll',
-        {headers:{'x-browserpod-bridge':c.secret},signal:AbortSignal.timeout(40000)});
-      if(!res.ok){await new Promise(r=>setTimeout(r,5000));continue;}
-      const cmd=await res.json();
-      if(cmd&&cmd.id){
-        let out; const fresh=await cfg();
-        try{ out={id:cmd.id,result:await runTool(cmd)};
-        }catch(e){out={id:cmd.id,error:String(e.message||e)};}
-        await fetch(c.companion.replace(/\/$/,'')+'/bridge/result',{method:'POST',
-          headers:{'x-browserpod-bridge':c.secret,'Content-Type':'application/json'},
-          body:JSON.stringify(out)});
-      }
-    }catch{ await new Promise(r=>setTimeout(r,2000)); }
-  } } finally { pollRunning=false; }
-}
-companionLoop();
-B.storage.onChanged.addListener(()=>companionLoop());

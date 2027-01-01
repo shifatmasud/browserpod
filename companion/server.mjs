@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // BrowserPod companion: MCP (Streamable HTTP, JSON-RPC 2.0) <-> extension bridge.
-// Zero dependencies. Binds 127.0.0.1 by default; put Tailscale Funnel in front for HTTPS.
+// Direct persistent WebSocket (/bridge/ws) is the preferred data plane;
+// long-poll (/bridge/poll) remains for older extensions. Zero dependencies.
+// Binds 127.0.0.1 by default; LAN/tailnet direct, Funnel only for discovery.
 import http from 'node:http'; import https from 'node:https';
 import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -56,7 +58,15 @@ export function createServer(opts={}){
   if(!pairingScopes.length)pairingScopes=[...FULL];
   const bridgeSecret=opts.bridgeSecret||process.env.BROWSERPOD_BRIDGE_SECRET||crypto.randomBytes(24).toString('hex');
   let extOnline=0; const pending=new Map(); let queue=[]; const waiters=[];
-  const deliver=cmd=>{ while(waiters.length){ const w=waiters.shift(); if(w(cmd))return; } queue.push(cmd); };
+  // Direct persistent link (extension -> companion WebSocket). Preferred
+  // over long-poll whenever online; keepalive ping/pong carries RTT.
+  let directSend=null; const direct={online:false,rttMs:null,lastSeenAt:null,since:null};
+  const transportStatus=()=>({path:direct.online?'direct':(Date.now()-extOnline<35000?'poll':null),
+    preferred:direct.online?'direct':(Date.now()-extOnline<35000?'poll':null),
+    direct:{...direct},relay:null});
+  const deliver=cmd=>{
+    if(directSend){ try{directSend(JSON.stringify(cmd));return;}catch{directSend=null;direct.online=false;} }
+    while(waiters.length){ const w=waiters.shift(); if(w(cmd))return; } queue.push(cmd); };
   const log=(tool,scope,outcome,extra={})=>{s.activity=[{at:new Date().toISOString(),tool,scope,outcome,...extra},...s.activity].slice(0,200);save();};
   const auth=req=>{const t=(req.headers.authorization||'').replace(/^Bearer /,'');if(!t)return null;
     const h=Buffer.from(sha(t));
@@ -65,7 +75,7 @@ export function createServer(opts={}){
       if(b.length===h.length&&crypto.timingSafeEqual(b,h))return c; }
     return null;};
   const dispatch=(tool,args)=>new Promise((resolve,reject)=>{
-    if(Date.now()-extOnline>35000 && !waiters.length) return reject(new Error('extension_offline: open Chrome with BrowserPod extension enabled'));
+    if(!directSend && Date.now()-extOnline>35000 && !waiters.length) return reject(new Error('extension_offline: open Chrome with BrowserPod extension enabled'));
     const id=crypto.randomUUID(); pending.set(id,{resolve,reject});
     deliver({id,tool,args});
     setTimeout(()=>{if(pending.delete(id))reject(new Error('extension_timeout'))},opts.timeoutMs||30000);
@@ -75,7 +85,7 @@ export function createServer(opts={}){
     const err=(code,message)=>({jsonrpc:'2.0',id:msg.id,error:{code,message}});
     if(msg.id===undefined)return null; // notifications get 202, no response body
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.1.0'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.5'}});
     if(msg.method==='ping')return reply({});
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(t=>client.scopes.includes(t.scope)||
       (t.scope==='browser:read'&&client.scopes.includes('browser:control'))).map(({scope,...t})=>t)});
@@ -88,7 +98,7 @@ export function createServer(opts={}){
       const extra=name==='browser_type'?{textLength:(args.text||'').length}:name==='browser_run'?{steps:Array.isArray(args.steps)?args.steps.length:0}:{};
       try{
         let out;
-        if(name==='browser_status')out={extensionOnline:Date.now()-extOnline<35000,paused:s.paused,
+        if(name==='browser_status')out={extensionOnline:direct.online||Date.now()-extOnline<35000,paused:s.paused,transport:transportStatus(),
           clients:s.clients.map(c=>({name:c.name,scopes:c.scopes})),recentActivity:s.activity.slice(0,5)};
         else out=await dispatch(name,args);
         log(name,tool.scope,'ok',extra);
@@ -116,7 +126,7 @@ export function createServer(opts={}){
     if(u.pathname==='/.well-known/oauth-protected-resource')return send(res,200,
       {resource:'/mcp',authorization_servers:[],bearer_methods_supported:['header'],
        scopes_supported:['browser:read','browser:control','browser:evaluate','browser:cookies']});
-    if(u.pathname==='/health')return send(res,200,{ok:true,extensionOnline:Date.now()-extOnline<35000,paused:s.paused});
+    if(u.pathname==='/health')return send(res,200,{ok:true,extensionOnline:direct.online||Date.now()-extOnline<35000,paused:s.paused,transport:transportStatus()});
     if(u.pathname==='/pair'&&req.method==='POST'){const b=await body(req);
       if(s.paused)return send(res,423,{error:'paused'});
       const codeOk=b&&typeof b.code==='string'&&b.code.length===pairingCode.length
@@ -161,7 +171,7 @@ export function createServer(opts={}){
       if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
 if(u.pathname==='/bridge/activity/clear'&&req.method==='POST'){s.activity=[];save();return send(res,200,{activity:0});}
 if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, no typed text
-        return send(res,200,{version:'0.1.0',pairing_code:pairingCode,paused:s.paused,extensionOnline:Date.now()-extOnline<35000,
+        return send(res,200,{version:'0.2.5',pairing_code:pairingCode,paused:s.paused,extensionOnline:direct.online||Date.now()-extOnline<35000,transport:transportStatus(),
           clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),
           activity:s.activity.slice(0,20).map(a=>({at:a.at,tool:a.tool,scope:a.scope,outcome:a.outcome,
             ...(a.textLength!==undefined?{textLength:a.textLength}:{})})),
@@ -180,12 +190,93 @@ if(u.pathname==='/mcp'){
       return send(res,200,{clients:s.clients.length});}
     return send(res,404,{error:'not found'});
   };
+
+  // --- Direct persistent WebSocket (RFC 6455, zero deps) -----------------
+  // Extension connects outbound (loopback/LAN/tailnet, no relay hop),
+  // authenticates with the bridge secret as its first message (never in
+  // the URL), then holds ONE socket: commands down, results up, keepalive
+  // ping/pong every ~20s with measured RTT reported back.
+  const wsAcceptKey=key=>crypto.createHash('sha1')
+    .update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  const wsFrame=(opcode,payload)=>{
+    const data=Buffer.isBuffer(payload)?payload:Buffer.from(String(payload));
+    let head;
+    if(data.length<126){head=Buffer.alloc(2);head[1]=data.length;}
+    else if(data.length<65536){head=Buffer.alloc(4);head[1]=126;head.writeUInt16BE(data.length,2);}
+    else{head=Buffer.alloc(10);head[1]=127;head.writeBigUInt64BE(BigInt(data.length),2);}
+    head[0]=0x80|opcode;return Buffer.concat([head,data]);
+  };
+  const handleUpgrade=(req,socket)=>{
+    const u=new URL(req.url,'http://x');
+    if(u.pathname!=='/bridge/ws'){socket.destroy();return;}
+    const key=req.headers['sec-websocket-key'];
+    if(!key){socket.destroy();return;}
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n'+
+      'Connection: Upgrade\r\nSec-WebSocket-Accept: '+wsAcceptKey(key)+'\r\n\r\n');
+    socket.setNoDelay(true);
+    let authed=false,buf=Buffer.alloc(0),frags=[];
+    const sendText=t=>{if(!socket.destroyed)socket.write(wsFrame(1,t));};
+    const close=()=>{try{socket.write(wsFrame(8,''));}catch{} socket.destroy();};
+    const authTimer=setTimeout(()=>{if(!authed)close();},5000);
+    const onMessage=text=>{
+      let msg;try{msg=JSON.parse(text);}catch{return;}
+      if(!authed){
+        const given=Buffer.from(String(msg?.secret||'')),want=Buffer.from(bridgeSecret);
+        if(msg?.type==='__bp_auth'&&given.length===want.length&&crypto.timingSafeEqual(given,want)){
+          authed=true;clearTimeout(authTimer);extOnline=Date.now();
+          directSend=sendText;
+          direct.online=true;direct.since=Date.now();direct.lastSeenAt=Date.now();
+          sendText(JSON.stringify({type:'__bp_auth_ok',path:'direct'}));
+          // Drain anything queued for long-poll before the direct link landed.
+          let cmd=queue.shift();
+          while(cmd){if(pending.has(cmd.id))sendText(JSON.stringify(cmd));cmd=queue.shift();}
+        }else{sendText(JSON.stringify({type:'__bp_auth_error'}));setTimeout(close,10);}
+        return;
+      }
+      extOnline=Date.now();direct.lastSeenAt=Date.now();
+      if(msg?.type==='__bp_ping'){
+        if(Number.isFinite(msg.rttMs))direct.rttMs=Math.round(msg.rttMs);
+        sendText(JSON.stringify({type:'__bp_pong',seq:msg.seq??null,t:msg.t??null,serverAt:Date.now()}));
+        return;
+      }
+      const p=msg&&pending.get(msg.id);
+      if(p){pending.delete(msg.id);msg.error?p.reject(new Error(msg.error)):p.resolve(msg.result);}
+    };
+    socket.on('data',chunk=>{
+      buf=Buffer.concat([buf,chunk]);
+      for(;;){
+        if(buf.length<2)return;
+        const fin=!!(buf[0]&0x80),opcode=buf[0]&0x0f,masked=!!(buf[1]&0x80);
+        let len=buf[1]&0x7f,off=2;
+        if(len===126){if(buf.length<4)return;len=buf.readUInt16BE(2);off=4;}
+        else if(len===127){if(buf.length<10)return;len=Number(buf.readBigUInt64BE(2));off=10;}
+        if(len>10*1024*1024){close();return;}
+        const maskOff=off; if(masked)off+=4;
+        if(buf.length<off+len)return;
+        let payload=buf.subarray(off,off+len);
+        if(masked){const mask=buf.subarray(maskOff,maskOff+4);
+          payload=Buffer.from(payload.map((b,i)=>b^mask[i%4]));}
+        buf=buf.subarray(off+len);
+        if(opcode===8){close();return;}
+        if(opcode===9){if(!socket.destroyed)socket.write(wsFrame(10,payload));continue;}
+        if(opcode===10)continue;
+        if(opcode===1||opcode===2||opcode===0){
+          frags.push(payload);
+          if(fin){const full=Buffer.concat(frags);frags=[];onMessage(full.toString('utf8'));}
+        }
+      }
+    });
+    const drop=()=>{clearTimeout(authTimer);
+      if(directSend===sendText){directSend=null;direct.online=false;direct.since=null;}};
+    socket.on('close',drop);socket.on('error',drop);
+  };
   const guarded=(req,res)=>{handler(req,res).catch(e=>{
     console.error('[browserpod] request handler error:',e);sentry.capture(e,{tool:'handler'});
     if(res.headersSent){res.destroy();return}
     try{send(res,500,{error:'internal_error'})}catch{}
   })};
   const srv=(opts.tls?https.createServer(opts.tls,guarded):http.createServer(guarded));
+  srv.on('upgrade',handleUpgrade);
   return {srv,pairingCode:()=>pairingCode,bridgeSecret,state:s,
     listen:(port=8765,host='127.0.0.1')=>new Promise(r=>srv.listen(port,host,()=>r(srv.address())))};
 }

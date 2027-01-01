@@ -134,3 +134,57 @@ test('default full access: fresh code grants read+write, never gated evaluate',a
   const r=await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({code:app.pairingCode(),name:'greedy',scopes:['browser:control','browser:evaluate']})});
   const out=await r.json(); assert.deepEqual(out.scopes,['browser:control']); close();});
+
+test('direct persistent WS: auth, keepalive pong, dispatch preferred over poll, RTT status',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'browserpod-'));
+  const app=createServer({stateDir:dir,bridgeSecret:'test-secret',timeoutMs:5000});
+  const addr=await app.listen(0); const base=`http://127.0.0.1:${addr.port}`;
+  const {token}=await (await fetch(base+'/pair',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({code:app.pairingCode(),scopes:['browser:read','browser:control']})})).json();
+  const ws=new WebSocket(`ws://127.0.0.1:${addr.port}/bridge/ws`);
+  const inbox=[]; const waiters=[];
+  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);inbox.push(m);
+    for(let i=waiters.length-1;i>=0;i--)if(waiters[i](m))waiters.splice(i,1);});
+  const next=pred=>new Promise((res,rej)=>{const hit=inbox.find(pred);if(hit)return res(hit);
+    const t=setTimeout(()=>rej(new Error('ws wait timeout')),4000);
+    waiters.push(m=>{if(pred(m)){clearTimeout(t);res(m);return true}return false});});
+  await new Promise((res,rej)=>{ws.addEventListener('open',res);ws.addEventListener('error',rej);});
+  ws.send(JSON.stringify({type:'__bp_auth',secret:'wrong'}));
+  const denied=await next(m=>m.type==='__bp_auth_error');
+  assert.ok(denied);
+  ws.close();
+  // Fresh socket with the right secret becomes the direct link.
+  const ws2=new WebSocket(`ws://127.0.0.1:${addr.port}/bridge/ws`);
+  const inbox2=[];const waiters2=[];
+  ws2.addEventListener('message',e=>{const m=JSON.parse(e.data);inbox2.push(m);
+    if(m.id&&m.tool)ws2.send(JSON.stringify({id:m.id,result:{ok:true,tool:m.tool,via:'direct'}}));
+    for(let i=waiters2.length-1;i>=0;i--)if(waiters2[i](m))waiters2.splice(i,1);});
+  const next2=pred=>new Promise((res,rej)=>{const hit=inbox2.find(pred);if(hit)return res(hit);
+    const t=setTimeout(()=>rej(new Error('ws2 wait timeout')),4000);
+    waiters2.push(m=>{if(pred(m)){clearTimeout(t);res(m);return true}return false});});
+  await new Promise((res,rej)=>{ws2.addEventListener('open',res);ws2.addEventListener('error',rej);});
+  ws2.send(JSON.stringify({type:'__bp_auth',secret:'test-secret',path:'direct'}));
+  const ok=await next2(m=>m.type==='__bp_auth_ok');
+  assert.equal(ok.path,'direct');
+  ws2.send(JSON.stringify({type:'__bp_ping',seq:3,t:1234,rttMs:5}));
+  const pong=await next2(m=>m.type==='__bp_pong');
+  assert.equal(pong.seq,3);assert.equal(pong.t,1234);
+  const rpc=async(name)=>{const r=await fetch(base+'/mcp',{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{}}})});
+    return r.json();};
+  const call=await rpc('browser_tabs');
+  assert.match(call.result.content[0].text,/direct/);
+  const status=JSON.parse((await rpc('browser_status')).result.content[0].text);
+  assert.equal(status.transport.path,'direct');
+  assert.equal(status.transport.direct.online,true);
+  assert.equal(status.transport.direct.rttMs,5);
+  assert.equal(status.extensionOnline,true);
+  const health=await (await fetch(base+'/health')).json();
+  assert.equal(health.transport.path,'direct');
+  ws2.close();
+  await new Promise(r=>setTimeout(r,50));
+  const status2=JSON.parse((await rpc('browser_status')).result.content[0].text);
+  assert.equal(status2.transport.direct.online,false);
+  app.srv.close();
+});

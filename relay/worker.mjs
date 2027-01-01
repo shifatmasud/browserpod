@@ -62,7 +62,7 @@ export class BrowserPodRoom{
         return json(out,out.error?.code===-32000?401:200);}
       if(u.pathname==='/status')return json(await this.core.status((await body()).secret||''));
       if(u.pathname==='/activity/clear')return json(await this.core.clearActivity((await body()).secret||''));
-      if(u.pathname==='/health')return json({ok:true,extensionOnline:!!this.core.ext});
+      if(u.pathname==='/health')return json({ok:true,extensionOnline:!!this.core.ext,transport:this.core.transportStatus()});
       return json({error:'not found'},404);
     }catch(e){return json({error:String(e.message||e)},401);}}
 }

@@ -21,9 +21,17 @@ Tailscale, no third-party server. A local companion remains **optional**
 for people who prefer everything on one machine (see below).
 
 ```
-AI agent ──POST /mcp (Bearer)──▶ your Worker relay ──WSS──▶ extension ──▶ your browser
+AI agent ──POST /mcp (Bearer)──▶ companion (direct, preferred) ──WS──▶ extension ──▶ your browser
+AI agent ──POST /mcp (Bearer)──▶ your Worker relay (fallback) ──WSS──▶ extension
                                   (Durable Object per device, WS hibernation)
 ```
+
+Transport is direct-first: when a companion is configured, the extension
+holds ONE persistent WebSocket straight to it (loopback/LAN/tailnet, no
+relay hop); the relay WSS stays up as fallback when both are configured.
+Both links keepalive ping/pong every 20s and report `direct|relay` + RTT
+in `browser_status`/`/health`, so slow is never a mystery. Waits are
+event-driven (MutationObserver/CDP/tab events) — no settle polling.
 
 ![flow](docs/flow.png)
 
@@ -96,7 +104,11 @@ The glass pointer shows where it acts. **Pause** is a kill switch;
 Prefer no cloud at all? The companion stays available, just not default:
 run `node companion/server.mjs` (prints pairing code + bridge secret),
 switch Network in the popup to **Local Companion**, paste the bridge
-secret, Save. Public HTTPS via `tailscale funnel 8765`. Persistent
+secret, Save. The extension then holds a direct persistent WebSocket to
+the companion (`/bridge/ws`, secret sent as first message, never in the
+URL); long-poll remains only for older extensions. Reach it over your
+tailnet/LAN for the direct path; `tailscale funnel 8765` is discovery/
+public ingress only, not the per-step data plane. Persistent
 systemd install: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 stdio/Docker (Glama): `npm run stdio` or the included Dockerfile starts
 the companion on loopback and speaks newline JSON-RPC; tools/list works,
@@ -131,7 +143,7 @@ Gated, off unless paired with them: `browser_evaluate` (`browser:evaluate`),
 
 - Not on Chrome Web Store yet; load unpacked. Debugger permission is powerful — audit the code.
 - No OAuth authorization-server flow yet (bearer pairing only); protected-resource metadata is served.
-- MV3 service worker can sleep; relay reports `extension_offline` honestly instead of hanging. Alarm keepalive reconnects the socket.
+- MV3 service worker can sleep; relay/companion report `extension_offline` honestly instead of hanging. 20s keepalive ping/pong + 1-minute alarm reconnect dead sockets (no pong in 55s = close + backoff reconnect).
 - Snapshot refs are per page-load; re-snapshot after navigation.
 - Network log: method/url/status only, no bodies. Console/network capture starts on first attach.
 - One browser profile per relay room. No CAPTCHA solving, no stealth, by design.

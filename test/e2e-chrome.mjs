@@ -341,6 +341,8 @@ check('relay survives post-timeout result', Array.isArray(r.out), JSON.stringify
 r = await tool('browser_status');
 check('typed text absent from activity log + status', !JSON.stringify(r.out).includes(secretText),
   'activity: ' + JSON.stringify(r.out?.recentActivity).slice(0, 200));
+check('transport status direct|relay + RTT reported', r.out?.transport?.path === 'relay' && r.out?.transport?.online === true,
+  JSON.stringify(r.out?.transport));
 
 // pause kill switch via popup page (real popup.html click), then resume.
 // Polls instead of fixed sleeps - Windows runners are slow enough that the
