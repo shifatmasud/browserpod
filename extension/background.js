@@ -508,8 +508,8 @@ async function checkUpdate(){
 const tracker=new PL.TransportTracker();
 const transportStatus=()=>tracker.summary();
 const links={
-  direct:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,timer:null},
-  relay:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,timer:null},
+  direct:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,pongSeen:false,timer:null},
+  relay:{ws:null,connecting:false,backoff:1000,pingSeq:0,lastPongAt:0,pongSeen:false,timer:null},
 };
 let toolChain=Promise.resolve();
 function dispatchTool(cmd){
@@ -521,7 +521,9 @@ function dispatchTool(cmd){
 function pingLink(path){
   const l=links[path];
   if(!l.ws||l.ws.readyState!==1)return;
-  if(l.lastPongAt&&Date.now()-l.lastPongAt>55000){try{l.ws.close();}catch{}return;}
+  // Dead-socket close only once this peer has proved it pongs: an
+  // older relay that never answers ping must not be churned.
+  if(l.pongSeen&&l.lastPongAt&&Date.now()-l.lastPongAt>55000){try{l.ws.close();}catch{}return;}
   try{l.ws.send(JSON.stringify({type:'__bp_ping',seq:++l.pingSeq,t:Date.now(),
     rttMs:tracker.summary()[path].rttMs}));}catch{}
 }
@@ -546,7 +548,7 @@ async function startLink(path,cand,c){
     l.ws=sock;
     sock.onopen=()=>{
       if(l.ws!==sock)return;
-      l.backoff=1000;l.lastPongAt=Date.now();
+      l.backoff=1000;l.lastPongAt=Date.now();l.pongSeen=false;
       if(path==='direct'){
         // Secret as first message, never in the URL. Online only after ack.
         try{sock.send(JSON.stringify({type:'__bp_auth',secret:c.secret,path:'direct'}));}catch{}
@@ -557,7 +559,7 @@ async function startLink(path,cand,c){
     sock.onmessage=async e=>{
       let msg;try{msg=JSON.parse(e.data);}catch{return;}
       if(msg.type==='__bp_pong'){
-        l.lastPongAt=Date.now();
+        l.lastPongAt=Date.now();l.pongSeen=true;
         if(Number.isFinite(msg.t))tracker.recordRtt(path,Date.now()-msg.t);
         return;
       }

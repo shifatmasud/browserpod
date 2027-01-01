@@ -85,7 +85,7 @@ export function createServer(opts={}){
     const err=(code,message)=>({jsonrpc:'2.0',id:msg.id,error:{code,message}});
     if(msg.id===undefined)return null; // notifications get 202, no response body
     if(msg.method==='initialize')return reply({protocolVersion:msg.params?.protocolVersion||'2025-06-18',
-      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.5'}});
+      capabilities:{tools:{}},serverInfo:{name:'browserpod',version:'0.2.6'}});
     if(msg.method==='ping')return reply({});
     if(msg.method==='tools/list')return reply({tools:TOOLS.filter(t=>client.scopes.includes(t.scope)||
       (t.scope==='browser:read'&&client.scopes.includes('browser:control'))).map(({scope,...t})=>t)});
@@ -171,7 +171,7 @@ export function createServer(opts={}){
       if(u.pathname==='/bridge/pause'&&req.method==='POST'){const b=await body(req);s.paused=!!b?.paused;save();return send(res,200,{paused:s.paused});}
 if(u.pathname==='/bridge/activity/clear'&&req.method==='POST'){s.activity=[];save();return send(res,200,{activity:0});}
 if(u.pathname==='/bridge/status'){ // owner UI only (bridge secret): no tokens, no typed text
-        return send(res,200,{version:'0.2.5',pairing_code:pairingCode,paused:s.paused,extensionOnline:direct.online||Date.now()-extOnline<35000,transport:transportStatus(),
+        return send(res,200,{version:'0.2.6',pairing_code:pairingCode,paused:s.paused,extensionOnline:direct.online||Date.now()-extOnline<35000,transport:transportStatus(),
           clients:s.clients.map(c=>({id:c.id,name:c.name,scopes:c.scopes,at:c.at})),
           activity:s.activity.slice(0,20).map(a=>({at:a.at,tool:a.tool,scope:a.scope,outcome:a.outcome,
             ...(a.textLength!==undefined?{textLength:a.textLength}:{})})),
